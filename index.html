@@ -688,8 +688,18 @@ function LockScreen({ onUnlock }) {
         .catch(() => setBiometricAvail(false));
     }
     // PIN 없으면 설정 모드
-    if (!savedPin) setMode("setpin");
-    else setMode("enterpin");
+    // Firebase에서 PIN 불러오기 (기기 간 공유)
+    async function loadPin() {
+      if (window.__firebase) {
+        try {
+          const cloudPin = await window.__firebase.loadData("sihwang","md-pin");
+          if (cloudPin) { saveLocal("md-pin", cloudPin); setMode("enterpin"); return; }
+        } catch(e) {}
+      }
+      if (!savedPin) setMode("setpin");
+      else setMode("enterpin");
+    }
+    loadPin();
   }, []);
 
   // 지문 인증
@@ -733,6 +743,7 @@ function LockScreen({ onUnlock }) {
         if (next.length === 4) {
           if (next === newPin) {
             saveLocal("md-pin", newPin);
+            if(window.__firebase) window.__firebase.saveData("sihwang","md-pin",newPin);
             setTimeout(()=>{ saveLocal("md-last-auth", Date.now()); onUnlock(); }, 200);
           } else {
             setTimeout(()=>{ setError("PIN이 달라요. 다시 설정해주세요."); setNewPin(""); setConfirmPin(""); setStep(1); }, 300);
@@ -815,12 +826,23 @@ function LockScreen({ onUnlock }) {
           </div>
         )}
 
-        {/* PIN 변경 */}
+        {/* PIN 변경 + 초기화 */}
         {mode==="enterpin" && (
-          <button onClick={()=>{setMode("setpin");setPin("");setNewPin("");setConfirmPin("");setStep(1);setError("");}}
-            style={{width:"100%",marginTop:20,padding:"10px 0",background:"transparent",border:"none",color:"#374151",cursor:"pointer",fontSize:12}}>
-            PIN 변경
-          </button>
+          <div style={{marginTop:20,display:"flex",flexDirection:"column",gap:8}}>
+            <button onClick={()=>{setMode("setpin");setPin("");setNewPin("");setConfirmPin("");setStep(1);setError("");}}
+              style={{width:"100%",padding:"10px 0",background:"transparent",border:"none",color:"#374151",cursor:"pointer",fontSize:12}}>
+              PIN 변경
+            </button>
+            <button onClick={()=>{
+              if(confirm("PIN을 초기화하면 다시 설정해야 해요. 계속할까요?")) {
+                saveLocal("md-pin","");
+                if(window.__firebase) window.__firebase.saveData("sihwang","md-pin","");
+                setMode("setpin"); setPin(""); setNewPin(""); setConfirmPin(""); setStep(1); setError("");
+              }
+            }} style={{width:"100%",padding:"10px 0",background:"transparent",border:"none",color:"#ef4444",cursor:"pointer",fontSize:11,opacity:0.6}}>
+              PIN 초기화 (잊어버렸을 때)
+            </button>
+          </div>
         )}
       </div>
     </div>
@@ -1177,7 +1199,7 @@ function App() {
         <div style={{background:T.card2,padding:"8px 16px",borderTop:`1px solid ${T.border}`,display:"flex",alignItems:"center",justifyContent:"space-between"}}>
           <div style={{display:"flex",alignItems:"center",gap:5}}>
             <span style={{fontSize:10}}>💾</span>
-            <span style={{color:syncStatus==="syncing"?T.gold:syncStatus==="synced"?T.green:T.dim2,fontSize:11}}>{syncStatus==="syncing"?"☁ 동기화 중...":syncStatus==="synced"?"✓ Firebase 동기화됨":"☁ Firebase 연동  v10"}</span>
+            <span style={{color:syncStatus==="syncing"?T.gold:syncStatus==="synced"?T.green:T.dim2,fontSize:11}}>{syncStatus==="syncing"?"☁ 동기화 중...":syncStatus==="synced"?"✓ Firebase 동기화됨":"☁ Firebase 연동  v11"}</span>
           </div>
           {notifEnabled&&<span style={{color:T.green,fontSize:10}}>🔔 {notifTime} 알림 ON</span>}
         </div>
