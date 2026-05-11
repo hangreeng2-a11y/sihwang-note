@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-<title>시황 노트</title>
+<title>시황 노트 v13</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
@@ -155,7 +155,7 @@ function setupNotification(enabled, time="16:00") {
     const ms = target - now;
     return setTimeout(() => {
       if (Notification.permission === "granted") {
-        new Notification("시황 노트 📊", { body:"오늘의 시황을 기록할 시간이에요!", icon:"" });
+        new Notification("시황 노트 v13 📊", { body:"오늘의 시황을 기록할 시간이에요!", icon:"" });
       }
       scheduleNext();
     }, ms);
@@ -378,7 +378,7 @@ function PrinciplesTab({ principles, setPrinciples, T }) {
 }
 
 // ── Settings Modal ────────────────────────────────────────────────
-function SettingsModal({ apiKey, setApiKey, notifEnabled, setNotifEnabled, notifTime, setNotifTime, isDark, setIsDark, onClose, T }) {
+function SettingsModal({ apiKey, setApiKey, notifEnabled, setNotifEnabled, notifTime, setNotifTime, isDark, setIsDark, onClose, onLock, T }) {
   const [keyInput, setKeyInput] = useState(apiKey);
   const [timeInput, setTimeInput] = useState(notifTime);
   const [notifStatus, setNotifStatus] = useState("");
@@ -426,6 +426,21 @@ function SettingsModal({ apiKey, setApiKey, notifEnabled, setNotifEnabled, notif
             </div>
             {notifStatus&&<div style={{color:notifEnabled?T.green:T.red,fontSize:11}}>{notifStatus}</div>}
             <div style={{color:T.dim,fontSize:11}}>매일 설정 시각에 시황 기록 알림을 보내드려요</div>
+          </div>
+
+          {/* PIN 변경 */}
+          <div>
+            <div style={{color:T.muted,fontSize:11,fontWeight:700,letterSpacing:1,marginBottom:8}}>🔐 PIN 잠금</div>
+            <button onClick={()=>{
+                saveLocal("md-pin","");
+                if(window.__firebase) window.__firebase.saveData("sihwang","md-pin","");
+                saveLocal("md-last-auth",0);
+                onClose();
+                if(onLock) onLock();
+              }} style={{width:"100%",padding:"11px 0",background:"rgba(240,192,96,0.08)",border:"1px solid rgba(240,192,96,0.2)",borderRadius:10,color:"#f0c060",cursor:"pointer",fontSize:13,fontWeight:700}}>
+                🔐 PIN 변경 (잠금화면으로 이동)
+              </button>
+            <div style={{color:T.dim,fontSize:11,marginTop:6}}>누르면 앱이 잠기고 새 PIN을 설정할 수 있어요</div>
           </div>
 
           {/* API Key */}
@@ -770,7 +785,7 @@ function LockScreen({ onUnlock }) {
         <div style={{textAlign:"center",marginBottom:40}}>
           <div style={{fontSize:48,marginBottom:12}}>📈</div>
           <div style={{color:"#f0c060",fontSize:11,fontWeight:700,letterSpacing:3,marginBottom:4}}>MARKET DIARY</div>
-          <div style={{color:"#e8eaf0",fontSize:24,fontWeight:800}}>시황 노트</div>
+          <div style={{color:"#e8eaf0",fontSize:24,fontWeight:800}}>시황 노트 v13</div>
         </div>
 
         {/* Title */}
@@ -826,30 +841,13 @@ function LockScreen({ onUnlock }) {
           </div>
         )}
 
-        {/* PIN 변경 + 초기화 */}
-        {mode==="enterpin" && (
-          <div style={{marginTop:20,display:"flex",flexDirection:"column",gap:8}}>
-            <button onClick={()=>{setMode("setpin");setPin("");setNewPin("");setConfirmPin("");setStep(1);setError("");}}
-              style={{width:"100%",padding:"10px 0",background:"transparent",border:"none",color:"#374151",cursor:"pointer",fontSize:12}}>
-              PIN 변경
-            </button>
-            <button onClick={()=>{
-              if(confirm("PIN을 초기화하면 다시 설정해야 해요. 계속할까요?")) {
-                saveLocal("md-pin","");
-                if(window.__firebase) window.__firebase.saveData("sihwang","md-pin","");
-                setMode("setpin"); setPin(""); setNewPin(""); setConfirmPin(""); setStep(1); setError("");
-              }
-            }} style={{width:"100%",padding:"10px 0",background:"transparent",border:"none",color:"#ef4444",cursor:"pointer",fontSize:11,opacity:0.6}}>
-              PIN 초기화 (잊어버렸을 때)
-            </button>
-          </div>
-        )}
+        {/* PIN 변경 - 잠금화면에선 제거, 설정에서만 가능 */}
       </div>
     </div>
   );
 }
 
-function App() {
+function App({ onLock }) {
   const today=new Date();
   const [isDark,setIsDark]=useState(()=>load("md-theme",true));
   const T=isDark?DARK:LIGHT;
@@ -1000,7 +998,7 @@ function App() {
       {showCal&&<CalendarPicker selected={selDate} onSelect={setSelDate} hasData={hasData} starredDates={starredDates} onClose={()=>setShowCal(false)} T={T}/>}
       {showSearch&&<SearchModal marketData={marketData} quotes={quotes} principles={principles} onSelectDate={d=>{setSelDate(d);setTab("market");}} onClose={()=>setShowSearch(false)} T={T}/>}
       {showExport&&<ExportModal marketData={marketData} onClose={()=>setShowExport(false)} T={T}/>}
-      {showSettings&&<SettingsModal apiKey={apiKey} setApiKey={setApiKey} notifEnabled={notifEnabled} setNotifEnabled={setNotifEnabled} notifTime={notifTime} setNotifTime={setNotifTime} isDark={isDark} setIsDark={setIsDark} onClose={()=>setShowSettings(false)} T={T}/>}
+      {showSettings&&<SettingsModal apiKey={apiKey} setApiKey={setApiKey} notifEnabled={notifEnabled} setNotifEnabled={setNotifEnabled} notifTime={notifTime} setNotifTime={setNotifTime} isDark={isDark} setIsDark={setIsDark} onClose={()=>setShowSettings(false)} onLock={onLock} T={T}/>}
 
       <div style={{width:"100%",maxWidth:480,minHeight:"100vh",background:T.card,display:"flex",flexDirection:"column",boxShadow:"0 0 80px rgba(0,0,0,0.3)",transition:"background 0.3s"}}>
 
@@ -1009,7 +1007,7 @@ function App() {
           <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:12}}>
             <div>
               <div style={{color:"#f0c060",fontSize:10,fontWeight:700,letterSpacing:3,marginBottom:2}}>MARKET DIARY</div>
-              <div style={{color:"#fff",fontSize:21,fontWeight:800,letterSpacing:-0.5}}>시황 노트</div>
+              <div style={{color:"#fff",fontSize:21,fontWeight:800,letterSpacing:-0.5}}>시황 노트 v13</div>
             </div>
             <div style={{display:"flex",gap:6}}>
               <button onClick={()=>setShowExport(true)} style={{...btn(),padding:"7px 9px"}}>📤</button>
@@ -1199,7 +1197,7 @@ function App() {
         <div style={{background:T.card2,padding:"8px 16px",borderTop:`1px solid ${T.border}`,display:"flex",alignItems:"center",justifyContent:"space-between"}}>
           <div style={{display:"flex",alignItems:"center",gap:5}}>
             <span style={{fontSize:10}}>💾</span>
-            <span style={{color:syncStatus==="syncing"?T.gold:syncStatus==="synced"?T.green:T.dim2,fontSize:11}}>{syncStatus==="syncing"?"☁ 동기화 중...":syncStatus==="synced"?"✓ Firebase 동기화됨":"☁ Firebase 연동  v11"}</span>
+            <span style={{color:syncStatus==="syncing"?T.gold:syncStatus==="synced"?T.green:T.dim2,fontSize:11}}>{syncStatus==="syncing"?"☁ 동기화 중...":syncStatus==="synced"?"✓ Firebase 동기화됨":"☁ Firebase 연동  v13"}</span>
           </div>
           {notifEnabled&&<span style={{color:T.green,fontSize:10}}>🔔 {notifTime} 알림 ON</span>}
         </div>
@@ -1210,6 +1208,7 @@ function App() {
 
 function Root() {
   const [unlocked, setUnlocked] = useState(false);
+  function handleLock() { setUnlocked(false); }
 
   // 마지막 인증 후 30분 이내면 자동 해제
   useEffect(() => {
@@ -1218,7 +1217,7 @@ function Root() {
   }, []);
 
   if (!unlocked) return <LockScreen onUnlock={() => setUnlocked(true)} />;
-  return <App />;
+  return <App onLock={handleLock}/>;
 }
 
 ReactDOM.createRoot(document.getElementById('root')).render(<Root/>);
