@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-<title>시황 노트 v13</title>
+<title>시황 노트 v14</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
@@ -155,7 +155,7 @@ function setupNotification(enabled, time="16:00") {
     const ms = target - now;
     return setTimeout(() => {
       if (Notification.permission === "granted") {
-        new Notification("시황 노트 v13 📊", { body:"오늘의 시황을 기록할 시간이에요!", icon:"" });
+        new Notification("시황 노트 v14 📊", { body:"오늘의 시황을 기록할 시간이에요!", icon:"" });
       }
       scheduleNext();
     }, ms);
@@ -686,14 +686,14 @@ function ExportModal({ marketData, onClose, T }) {
 
 // ── Lock Screen ───────────────────────────────────────────────────
 function LockScreen({ onUnlock }) {
-  const [mode, setMode] = useState("check"); // check | setpin | enterpin
+  const [mode, setMode] = useState("loading"); // loading | check | setpin | enterpin
   const [pin, setPin] = useState("");
   const [newPin, setNewPin] = useState("");
   const [confirmPin, setConfirmPin] = useState("");
-  const [step, setStep] = useState(1); // 1=입력, 2=확인
+  const [step, setStep] = useState(1);
   const [error, setError] = useState("");
   const [biometricAvail, setBiometricAvail] = useState(false);
-  const savedPin = loadLocal("md-pin", "");
+  const [activePin, setActivePin] = useState(""); // 실제 비교에 사용할 PIN
 
   useEffect(() => {
     // 지문인식 가능 여부 확인
@@ -702,16 +702,23 @@ function LockScreen({ onUnlock }) {
         .then(avail => setBiometricAvail(avail))
         .catch(() => setBiometricAvail(false));
     }
-    // PIN 없으면 설정 모드
-    // Firebase에서 PIN 불러오기 (기기 간 공유)
+    // Firebase 준비 기다렸다가 PIN 로드
     async function loadPin() {
+      let cloudPin = null;
+      // Firebase 준비될 때까지 최대 3초 대기
+      for (let i = 0; i < 15; i++) {
+        if (window.__firebase) break;
+        await new Promise(r => setTimeout(r, 200));
+      }
       if (window.__firebase) {
         try {
-          const cloudPin = await window.__firebase.loadData("sihwang","md-pin");
-          if (cloudPin) { saveLocal("md-pin", cloudPin); setMode("enterpin"); return; }
+          cloudPin = await window.__firebase.loadData("sihwang","md-pin");
+          if (cloudPin) saveLocal("md-pin", cloudPin);
         } catch(e) {}
       }
-      if (!savedPin) setMode("setpin");
+      const finalPin = cloudPin || loadLocal("md-pin","");
+      setActivePin(finalPin);
+      if (!finalPin) setMode("setpin");
       else setMode("enterpin");
     }
     loadPin();
@@ -744,7 +751,7 @@ function LockScreen({ onUnlock }) {
       const next = pin + key;
       setPin(next);
       if (next.length === 4) {
-        if (next === savedPin) { setTimeout(()=>{ saveLocal("md-last-auth", Date.now()); onUnlock(); }, 100); }
+        if (next === activePin) { setTimeout(()=>{ saveLocal("md-last-auth", Date.now()); onUnlock(); }, 100); }
         else { setTimeout(()=>{ setError("PIN이 틀렸어요"); setPin(""); }, 300); }
       }
     } else if (mode === "setpin") {
@@ -778,6 +785,14 @@ function LockScreen({ onUnlock }) {
   const title = mode === "enterpin" ? "🔐 PIN 입력" : step === 1 ? "🔐 PIN 설정" : "🔐 PIN 확인";
   const subtitle = mode === "enterpin" ? "4자리 PIN을 입력하세요" : step === 1 ? "사용할 4자리 PIN을 입력하세요" : "PIN을 한 번 더 입력하세요";
 
+  if (mode === "loading") return (
+    <div style={{minHeight:"100vh",background:"#0a0e1a",display:"flex",alignItems:"center",justifyContent:"center",flexDirection:"column",gap:16}}>
+      <div style={{fontSize:48}}>📈</div>
+      <div style={{color:"#f0c060",fontSize:13,fontWeight:700}}>시황 노트</div>
+      <div style={{color:"#374151",fontSize:12}}>불러오는 중...</div>
+    </div>
+  );
+
   return (
     <div style={{minHeight:"100vh",background:"#0a0e1a",display:"flex",alignItems:"center",justifyContent:"center",fontFamily:"'Noto Sans KR','Apple SD Gothic Neo',sans-serif"}}>
       <div style={{width:"100%",maxWidth:360,padding:"0 24px"}}>
@@ -785,7 +800,7 @@ function LockScreen({ onUnlock }) {
         <div style={{textAlign:"center",marginBottom:40}}>
           <div style={{fontSize:48,marginBottom:12}}>📈</div>
           <div style={{color:"#f0c060",fontSize:11,fontWeight:700,letterSpacing:3,marginBottom:4}}>MARKET DIARY</div>
-          <div style={{color:"#e8eaf0",fontSize:24,fontWeight:800}}>시황 노트 v13</div>
+          <div style={{color:"#e8eaf0",fontSize:24,fontWeight:800}}>시황 노트 v14</div>
         </div>
 
         {/* Title */}
@@ -1007,7 +1022,7 @@ function App({ onLock }) {
           <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:12}}>
             <div>
               <div style={{color:"#f0c060",fontSize:10,fontWeight:700,letterSpacing:3,marginBottom:2}}>MARKET DIARY</div>
-              <div style={{color:"#fff",fontSize:21,fontWeight:800,letterSpacing:-0.5}}>시황 노트 v13</div>
+              <div style={{color:"#fff",fontSize:21,fontWeight:800,letterSpacing:-0.5}}>시황 노트 v14</div>
             </div>
             <div style={{display:"flex",gap:6}}>
               <button onClick={()=>setShowExport(true)} style={{...btn(),padding:"7px 9px"}}>📤</button>
@@ -1197,7 +1212,7 @@ function App({ onLock }) {
         <div style={{background:T.card2,padding:"8px 16px",borderTop:`1px solid ${T.border}`,display:"flex",alignItems:"center",justifyContent:"space-between"}}>
           <div style={{display:"flex",alignItems:"center",gap:5}}>
             <span style={{fontSize:10}}>💾</span>
-            <span style={{color:syncStatus==="syncing"?T.gold:syncStatus==="synced"?T.green:T.dim2,fontSize:11}}>{syncStatus==="syncing"?"☁ 동기화 중...":syncStatus==="synced"?"✓ Firebase 동기화됨":"☁ Firebase 연동  v13"}</span>
+            <span style={{color:syncStatus==="syncing"?T.gold:syncStatus==="synced"?T.green:T.dim2,fontSize:11}}>{syncStatus==="syncing"?"☁ 동기화 중...":syncStatus==="synced"?"✓ Firebase 동기화됨":"☁ Firebase 연동  v14"}</span>
           </div>
           {notifEnabled&&<span style={{color:T.green,fontSize:10}}>🔔 {notifTime} 알림 ON</span>}
         </div>
