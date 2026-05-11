@@ -1,0 +1,1033 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>시황 노트</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<!-- Firebase -->
+<script type="module" id="firebase-init">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+  import { getFirestore, doc, setDoc, getDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyC9OcbFCn6vdFQRKc7o0LPque39h3skaHw",
+    authDomain: "sihwang-note.firebaseapp.com",
+    projectId: "sihwang-note",
+    storageBucket: "sihwang-note.firebasestorage.app",
+    messagingSenderId: "764749040438",
+    appId: "1:764749040438:web:fe2eb533b6cc0a97ab8197"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db = getFirestore(app);
+
+  // 전역으로 Firebase 함수 노출
+  window.__firebase = {
+    async saveData(collectionName, docId, data) {
+      try {
+        await setDoc(doc(db, collectionName, docId), { data: JSON.stringify(data) });
+        return true;
+      } catch(e) { console.error("Firebase save error:", e); return false; }
+    },
+    async loadData(collectionName, docId) {
+      try {
+        const snap = await getDoc(doc(db, collectionName, docId));
+        if (snap.exists()) return JSON.parse(snap.data().data);
+        return null;
+      } catch(e) { console.error("Firebase load error:", e); return null; }
+    },
+    onSnapshot(collectionName, docId, callback) {
+      return onSnapshot(doc(db, collectionName, docId), (snap) => {
+        if (snap.exists()) {
+          try { callback(JSON.parse(snap.data().data)); } catch(e) {}
+        }
+      });
+    }
+  };
+  window.__firebaseReady = true;
+  window.dispatchEvent(new Event("firebaseReady"));
+</script>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;600;700;800&display=swap" rel="stylesheet"/>
+<style>
+* { box-sizing:border-box; margin:0; padding:0; }
+::-webkit-scrollbar { width:4px; }
+::-webkit-scrollbar-thumb { background:#1f2937; border-radius:4px; }
+@keyframes fadeIn { from{opacity:0;transform:translateY(-6px)} to{opacity:1;transform:translateY(0)} }
+@keyframes pop { 0%{transform:scale(1)} 50%{transform:scale(1.3)} 100%{transform:scale(1)} }
+@keyframes spin { from{transform:rotate(0deg)} to{transform:rotate(360deg)} }
+@keyframes shimmer { 0%{opacity:0.4} 50%{opacity:1} 100%{opacity:0.4} }
+.pop { animation:pop 0.25s ease; }
+.spin { animation:spin 0.9s linear infinite; display:inline-block; }
+.shimmer { animation:shimmer 1.4s ease-in-out infinite; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useEffect, useRef, useMemo } = React;
+const DAYS = ["일","월","화","수","목","금","토"];
+const SUGGESTED_TAGS = ["#반도체","#환율","#Fed","#나스닥","#코스피","#금리","#원자재","#실적","#IPO","#ETF","#채권","#달러"];
+const SENTIMENTS = [
+  { key:"fear",    label:"😨 공포",  color:"#ef4444", bg:"rgba(239,68,68,0.12)" },
+  { key:"caution", label:"😟 경계",  color:"#f97316", bg:"rgba(249,115,22,0.12)" },
+  { key:"neutral", label:"😐 중립",  color:"#9ca3af", bg:"rgba(156,163,175,0.12)" },
+  { key:"hope",    label:"🙂 기대",  color:"#60a5fa", bg:"rgba(96,165,250,0.12)" },
+  { key:"greed",   label:"😄 탐욕",  color:"#4ade80", bg:"rgba(74,222,128,0.12)" },
+];
+
+// ── THEME ─────────────────────────────────────────────────────────
+const DARK = {
+  bg:"#0a0e1a", card:"#0d1120", card2:"#161e2e", card3:"#1a2235",
+  text:"#e8eaf0", text2:"#d1d5db", muted:"#9ca3af", dim:"#4b5563", dim2:"#374151",
+  border:"rgba(255,255,255,0.06)", border2:"rgba(255,255,255,0.08)",
+  header:"linear-gradient(135deg,#111827,#1a2235)",
+  gold:"#f0c060", goldBg:"rgba(240,192,96,0.12)", goldBorder:"rgba(240,192,96,0.25)",
+  blue:"#3b82f6", blueBg:"rgba(37,99,235,0.12)", blueGrad:"linear-gradient(135deg,#1d4ed8,#2563eb)",
+  green:"#4ade80", red:"#ef4444", scrollThumb:"#1f2937",
+};
+const LIGHT = {
+  bg:"#f0f4f8", card:"#ffffff", card2:"#f8fafc", card3:"#e8f0fe",
+  text:"#1e293b", text2:"#334155", muted:"#64748b", dim:"#94a3b8", dim2:"#cbd5e1",
+  border:"rgba(0,0,0,0.07)", border2:"rgba(0,0,0,0.1)",
+  header:"linear-gradient(135deg,#1e3a5f,#2d5282)",
+  gold:"#b45309", goldBg:"rgba(180,83,9,0.08)", goldBorder:"rgba(180,83,9,0.2)",
+  blue:"#2563eb", blueBg:"rgba(37,99,235,0.08)", blueGrad:"linear-gradient(135deg,#1d4ed8,#2563eb)",
+  green:"#16a34a", red:"#dc2626", scrollThumb:"#cbd5e1",
+};
+
+function formatDate(d) { return `${d.getFullYear()}.${String(d.getMonth()+1).padStart(2,"0")}.${String(d.getDate()).padStart(2,"0")}`; }
+function dateKey(d) { return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; }
+function parseKey(k) { return new Date(k+"T00:00:00"); }
+function loadLocal(key,fb) { try{const v=localStorage.getItem(key);return v?JSON.parse(v):fb;}catch{return fb;} }
+function saveLocal(key,val) { try{localStorage.setItem(key,JSON.stringify(val));}catch{} }
+async function saveCloud(key, val) {
+  saveLocal(key, val);
+  if (window.__firebase) { await window.__firebase.saveData("sihwang", key, val); }
+}
+function load(key,fb) { return loadLocal(key,fb); }
+function save(key,val) { saveLocal(key,val); if(window.__firebase) window.__firebase.saveData("sihwang",key,val); }
+
+const DEFAULT_QUOTES = [
+  {id:1,text:"주식 시장은 참을성 없는 사람에게서 참을성 있는 사람에게로 돈이 이동하는 장치다.",author:"워런 버핏",category:"투자",tags:["#장기투자"]},
+  {id:2,text:"위험은 자신이 무엇을 하는지 모르는 데서 온다.",author:"워런 버핏",category:"투자",tags:["#리스크"]},
+  {id:3,text:"시장을 예측하려 하지 말고, 시장에 반응하라.",author:"조지 소로스",category:"트레이딩",tags:["#트레이딩"]},
+  {id:4,text:"남들이 탐욕스러울 때 두려워하고, 남들이 두려워할 때 탐욕스러워라.",author:"워런 버핏",category:"투자",tags:["#심리"]},
+];
+const DEFAULT_MARKET = {
+  [dateKey(new Date(Date.now()-86400000*2))]: {domestic:"코스피 2,598 하락. 기관 차익실현.",overseas:"S&P500 보합. 고용지표 예상 상회.",tags:["#코스피","#Fed"],sentiment:"caution",starred:false,indices:{kospi:"2598",kosdaq:"",nasdaq:"",sp500:"",dxy:""},links:[]},
+  [dateKey(new Date(Date.now()-86400000))]: {domestic:"코스피 2,620 반등. 반도체 강세.",overseas:"나스닥 +0.9%. 엔비디아 실적 서프라이즈.",tags:["#반도체","#나스닥"],sentiment:"hope",starred:true,indices:{kospi:"2620",kosdaq:"",nasdaq:"14200",sp500:"",dxy:""},links:[]},
+};
+const DEFAULT_PRINCIPLES = [
+  {id:1,text:"손절은 -7%에서 무조건 실행한다.",category:"리스크"},
+  {id:2,text:"테마주, 작전주는 절대 건드리지 않는다.",category:"원칙"},
+  {id:3,text:"한 종목에 포트폴리오의 20% 이상 넣지 않는다.",category:"리스크"},
+];
+
+// ── AI Draft ──────────────────────────────────────────────────────
+async function generateAIDraft(apiKey, date, tab) {
+  const dayStr = DAYS[parseKey(date).getDay()];
+  const prompt = tab === "domestic"
+    ? `오늘(${date}, ${dayStr}요일) 한국 주식 시장 시황을 3~4문장으로 요약해줘. 코스피/코스닥 동향, 주요 섹터, 특이사항 위주로. 간결하고 핵심만. 숫자는 대략적으로 써도 됨.`
+    : `오늘(${date}, ${dayStr}요일) 미국/해외 주요 증시 시황을 3~4문장으로 요약해줘. 나스닥/S&P500/다우 동향, 주요 이슈, 연준 관련 내용 위주로. 간결하고 핵심만.`;
+  const res = await fetch("https://api.anthropic.com/v1/messages", {
+    method:"POST",
+    headers:{"Content-Type":"application/json","x-api-key":apiKey,"anthropic-version":"2023-06-01","anthropic-dangerous-direct-browser-access":"true"},
+    body:JSON.stringify({model:"claude-haiku-4-5-20251001",max_tokens:400,messages:[{role:"user",content:prompt}]})
+  });
+  if (!res.ok) { const e=await res.json(); throw new Error(e?.error?.message||"API 오류"); }
+  const json = await res.json();
+  return json.content?.[0]?.text || "";
+}
+
+// ── Browser Notification ──────────────────────────────────────────
+function setupNotification(enabled, time="16:00") {
+  if (!enabled) return;
+  if (!("Notification" in window)) return;
+  const [h,m] = time.split(":").map(Number);
+  function scheduleNext() {
+    const now = new Date();
+    const target = new Date();
+    target.setHours(h, m, 0, 0);
+    if (target <= now) target.setDate(target.getDate()+1);
+    const ms = target - now;
+    return setTimeout(() => {
+      if (Notification.permission === "granted") {
+        new Notification("시황 노트 📊", { body:"오늘의 시황을 기록할 시간이에요!", icon:"" });
+      }
+      scheduleNext();
+    }, ms);
+  }
+  return scheduleNext();
+}
+
+// ── Tag Statistics ────────────────────────────────────────────────
+function TagStats({ marketData, T }) {
+  const tagCount = useMemo(() => {
+    const counts = {};
+    Object.values(marketData).forEach(v => {
+      (v.tags||[]).forEach(t => { counts[t]=(counts[t]||0)+1; });
+    });
+    return Object.entries(counts).sort((a,b)=>b[1]-a[1]).slice(0,12);
+  }, [marketData]);
+  const max = tagCount[0]?.[1] || 1;
+  if (!tagCount.length) return <div style={{color:T.dim,fontSize:13,textAlign:"center",padding:"20px 0"}}>태그가 없어요</div>;
+  return (
+    <div>
+      {tagCount.map(([tag,cnt])=>(
+        <div key={tag} style={{marginBottom:8}}>
+          <div style={{display:"flex",justifyContent:"space-between",marginBottom:3}}>
+            <span style={{color:T.gold,fontSize:12,fontWeight:700}}>{tag}</span>
+            <span style={{color:T.dim,fontSize:11}}>{cnt}회</span>
+          </div>
+          <div style={{background:T.border,borderRadius:4,height:6,overflow:"hidden"}}>
+            <div style={{width:`${(cnt/max)*100}%`,height:"100%",background:`linear-gradient(90deg,${T.gold},#e07830)`,borderRadius:4,transition:"width 0.5s ease"}}/>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ── Weekly/Monthly Review ─────────────────────────────────────────
+function ReviewTab({ marketData, T }) {
+  const [mode, setMode] = useState("weekly");
+  const today = new Date();
+
+  const entries = useMemo(() => {
+    const now = new Date();
+    return Object.entries(marketData)
+      .filter(([k,v]) => {
+        const d = parseKey(k);
+        if (mode === "weekly") {
+          const diff = (now - d) / 86400000;
+          return diff >= 0 && diff < 7;
+        } else {
+          return d.getFullYear()===now.getFullYear() && d.getMonth()===now.getMonth();
+        }
+      })
+      .sort(([a],[b])=>a>b?-1:1);
+  }, [marketData, mode]);
+
+  const sentimentCounts = useMemo(() => {
+    const c = {};
+    entries.forEach(([,v])=>{ if(v.sentiment) c[v.sentiment]=(c[v.sentiment]||0)+1; });
+    return c;
+  }, [entries]);
+
+  const starredCount = entries.filter(([,v])=>v.starred).length;
+
+  return (
+    <div>
+      <div style={{display:"flex",gap:6,marginBottom:14}}>
+        {[{id:"weekly",label:"📅 주간"},{id:"monthly",label:"🗓 월간"}].map(m=>(
+          <button key={m.id} onClick={()=>setMode(m.id)} style={{padding:"7px 18px",borderRadius:20,border:"none",cursor:"pointer",fontSize:12,fontWeight:700,background:mode===m.id?T.blueGrad:"transparent",color:mode===m.id?"#fff":T.dim,border:mode===m.id?"none":`1px solid ${T.border}`}}>{m.label}</button>
+        ))}
+      </div>
+
+      {/* Summary cards */}
+      <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:8,marginBottom:14}}>
+        {[
+          {label:"기록 일수",value:`${entries.length}일`,icon:"📝"},
+          {label:"즐겨찾기",value:`${starredCount}개`,icon:"⭐"},
+          {label:"국내+해외",value:`${entries.filter(([,v])=>v.domestic&&v.overseas).length}일`,icon:"✅"},
+        ].map(c=>(
+          <div key={c.label} style={{background:T.card2,borderRadius:12,padding:"12px 10px",border:`1px solid ${T.border}`,textAlign:"center"}}>
+            <div style={{fontSize:20,marginBottom:4}}>{c.icon}</div>
+            <div style={{color:T.text,fontWeight:800,fontSize:18,marginBottom:2}}>{c.value}</div>
+            <div style={{color:T.dim,fontSize:10}}>{c.label}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* Sentiment summary */}
+      {Object.keys(sentimentCounts).length>0 && (
+        <div style={{background:T.card2,borderRadius:12,padding:14,marginBottom:14,border:`1px solid ${T.border}`}}>
+          <div style={{color:T.dim,fontSize:10,fontWeight:700,letterSpacing:2,marginBottom:10}}>시장 심리 분포</div>
+          <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+            {SENTIMENTS.filter(s=>sentimentCounts[s.key]).map(s=>(
+              <div key={s.key} style={{background:s.bg,border:`1px solid ${s.color}30`,borderRadius:20,padding:"4px 12px",fontSize:12,fontWeight:700,color:s.color}}>
+                {s.label} {sentimentCounts[s.key]}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Tag stats */}
+      <div style={{background:T.card2,borderRadius:12,padding:14,marginBottom:14,border:`1px solid ${T.border}`}}>
+        <div style={{color:T.dim,fontSize:10,fontWeight:700,letterSpacing:2,marginBottom:12}}>태그 통계</div>
+        <TagStats marketData={Object.fromEntries(entries)} T={T}/>
+      </div>
+
+      {/* Entry list */}
+      <div style={{color:T.dim2,fontSize:10,fontWeight:700,letterSpacing:2,marginBottom:8}}>{mode==="weekly"?"이번 주 기록":"이번 달 기록"}</div>
+      {entries.length===0 && <div style={{color:T.dim,fontSize:13,textAlign:"center",padding:"30px 0"}}>기록이 없어요</div>}
+      {entries.map(([dk,v])=>{
+        const day=DAYS[parseKey(dk).getDay()];
+        const s=SENTIMENTS.find(s=>s.key===v.sentiment);
+        return (
+          <div key={dk} style={{background:T.card2,borderRadius:12,padding:"12px 14px",marginBottom:8,border:`1px solid ${T.border}`,borderLeft:`3px solid ${v.starred?T.gold:T.border}`}}>
+            <div style={{display:"flex",alignItems:"center",gap:6,marginBottom:6}}>
+              <span style={{color:day==="토"?"#63b3ed":day==="일"?"#fc814a":T.gold,fontSize:12,fontWeight:800}}>{dk.slice(5).replace("-",".")} {day}</span>
+              {v.starred&&<span>⭐</span>}
+              {s&&<span style={{fontSize:11,color:s.color}}>{s.label}</span>}
+            </div>
+            {v.domestic&&<div style={{color:T.muted,fontSize:12,marginBottom:2}}>🇰🇷 {v.domestic.slice(0,60)}{v.domestic.length>60?"...":""}</div>}
+            {v.overseas&&<div style={{color:T.muted,fontSize:12}}>🌐 {v.overseas.slice(0,60)}{v.overseas.length>60?"...":""}</div>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// ── Investment Principles ─────────────────────────────────────────
+function PrinciplesTab({ principles, setPrinciples, T }) {
+  const [showForm, setShowForm] = useState(false);
+  const [newP, setNewP] = useState({text:"",category:"원칙"});
+  const [editId, setEditId] = useState(null);
+  const [editText, setEditText] = useState("");
+  const cats = ["전체",...Array.from(new Set(principles.map(p=>p.category)))];
+  const [filter, setFilter] = useState("전체");
+
+  function add() {
+    if (!newP.text.trim()) return;
+    const updated = [...principles,{...newP,id:Date.now()}];
+    setPrinciples(updated); save("md-principles",updated);
+    setNewP({text:"",category:"원칙"}); setShowForm(false);
+  }
+  function del(id) { const u=principles.filter(p=>p.id!==id); setPrinciples(u); save("md-principles",u); }
+  function saveEdit(id) {
+    const u=principles.map(p=>p.id===id?{...p,text:editText}:p);
+    setPrinciples(u); save("md-principles",u); setEditId(null);
+  }
+
+  const filtered = filter==="전체"?principles:principles.filter(p=>p.category===filter);
+  const catColors = {"원칙":"#60a5fa","리스크":"#f87171","심리":"#a78bfa","매매":"#4ade80","기타":T.muted};
+
+  return (
+    <div>
+      <div style={{background:`linear-gradient(135deg,${T.goldBg},rgba(224,120,48,0.05))`,border:`1px solid ${T.goldBorder}`,borderRadius:14,padding:"12px 14px",marginBottom:14}}>
+        <div style={{color:T.gold,fontSize:11,fontWeight:700,marginBottom:4}}>🎯 나의 투자 원칙</div>
+        <div style={{color:T.muted,fontSize:12,lineHeight:1.6}}>흔들릴 때 다시 읽는 나만의 규칙들</div>
+      </div>
+
+      <div style={{display:"flex",gap:5,overflowX:"auto",marginBottom:12,paddingBottom:2}}>
+        {cats.map(c=>(
+          <button key={c} onClick={()=>setFilter(c)} style={{padding:"5px 13px",borderRadius:20,border:"none",cursor:"pointer",whiteSpace:"nowrap",fontSize:12,fontWeight:700,background:filter===c?T.blueGrad:"transparent",color:filter===c?"#fff":T.dim,border:filter===c?"none":`1px solid ${T.border}`}}>{c}</button>
+        ))}
+      </div>
+
+      <div style={{color:T.dim2,fontSize:11,marginBottom:10}}>{filtered.length}개의 원칙</div>
+
+      {filtered.map((p,i)=>(
+        <div key={p.id} style={{background:T.card2,borderRadius:12,padding:"12px 14px",marginBottom:8,border:`1px solid ${T.border}`,borderLeft:`3px solid ${catColors[p.category]||T.muted}`}}>
+          <div style={{display:"flex",alignItems:"flex-start",gap:10}}>
+            <span style={{color:T.dim,fontSize:13,fontWeight:800,minWidth:20}}>{i+1}</span>
+            <div style={{flex:1}}>
+              {editId===p.id ? (
+                <div>
+                  <textarea value={editText} onChange={e=>setEditText(e.target.value)}
+                    style={{width:"100%",background:T.card,border:`1px solid ${T.blue}`,borderRadius:8,padding:8,color:T.text,fontSize:13,lineHeight:1.6,resize:"none",outline:"none",fontFamily:"inherit",minHeight:70}}/>
+                  <div style={{display:"flex",gap:6,marginTop:6}}>
+                    <button onClick={()=>setEditId(null)} style={{flex:1,padding:"7px 0",background:"transparent",border:`1px solid ${T.border}`,borderRadius:8,color:T.dim,cursor:"pointer",fontSize:12}}>취소</button>
+                    <button onClick={()=>saveEdit(p.id)} style={{flex:2,padding:"7px 0",background:T.blueGrad,border:"none",borderRadius:8,color:"#fff",cursor:"pointer",fontSize:12,fontWeight:700}}>저장</button>
+                  </div>
+                </div>
+              ) : (
+                <div style={{color:T.text2,fontSize:13,lineHeight:1.7}}>{p.text}</div>
+              )}
+              <div style={{marginTop:6,display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+                <span style={{background:`${catColors[p.category]||T.muted}20`,color:catColors[p.category]||T.muted,fontSize:10,padding:"2px 8px",borderRadius:10,fontWeight:700}}>{p.category}</span>
+                {editId!==p.id&&(
+                  <div style={{display:"flex",gap:6}}>
+                    <button onClick={()=>{setEditId(p.id);setEditText(p.text);}} style={{background:"transparent",border:"none",color:T.dim,cursor:"pointer",fontSize:12}}>✏️</button>
+                    <button onClick={()=>del(p.id)} style={{background:"transparent",border:"none",color:T.red,cursor:"pointer",fontSize:12,opacity:0.5}}>✕</button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      ))}
+
+      {filtered.length===0&&<div style={{textAlign:"center",padding:"36px 0",color:T.dim}}><div style={{fontSize:26,marginBottom:8}}>🎯</div><div style={{fontSize:13}}>투자 원칙을 추가해보세요</div></div>}
+
+      {showForm ? (
+        <div style={{background:T.card2,borderRadius:14,padding:16,border:`1px solid ${T.goldBorder}`,marginTop:14}}>
+          <div style={{color:T.gold,fontSize:12,fontWeight:700,marginBottom:12}}>새 원칙 추가</div>
+          <textarea value={newP.text} onChange={e=>setNewP(p=>({...p,text:e.target.value}))} placeholder="나만의 투자 원칙을 적어보세요..." autoFocus
+            style={{width:"100%",minHeight:80,background:T.card,border:`1px solid ${T.border2}`,borderRadius:8,padding:10,color:T.text,fontSize:13,lineHeight:1.6,resize:"none",outline:"none",boxSizing:"border-box",fontFamily:"inherit",marginBottom:8}}/>
+          <select value={newP.category} onChange={e=>setNewP(p=>({...p,category:e.target.value}))}
+            style={{width:"100%",background:T.card,border:`1px solid ${T.border2}`,borderRadius:8,padding:"8px 10px",color:T.text,fontSize:13,outline:"none",marginBottom:10,fontFamily:"inherit"}}>
+            {["원칙","리스크","심리","매매","기타"].map(c=><option key={c} value={c}>{c}</option>)}
+          </select>
+          <div style={{display:"flex",gap:8}}>
+            <button onClick={()=>setShowForm(false)} style={{flex:1,padding:"10px 0",background:"transparent",border:`1px solid ${T.border}`,borderRadius:10,color:T.dim,cursor:"pointer",fontSize:13}}>취소</button>
+            <button onClick={add} style={{flex:2,padding:"10px 0",background:"linear-gradient(135deg,#f0c060,#e07830)",border:"none",borderRadius:10,color:"#1a0a00",cursor:"pointer",fontSize:13,fontWeight:800}}>추가</button>
+          </div>
+        </div>
+      ) : (
+        <button onClick={()=>setShowForm(true)} style={{width:"100%",marginTop:10,padding:"12px 0",background:"linear-gradient(135deg,#f0c060,#e07830)",border:"none",borderRadius:12,color:"#1a0a00",cursor:"pointer",fontSize:14,fontWeight:800,boxShadow:"0 4px 16px rgba(240,192,96,0.2)"}}>+ 원칙 추가</button>
+      )}
+    </div>
+  );
+}
+
+// ── Settings Modal ────────────────────────────────────────────────
+function SettingsModal({ apiKey, setApiKey, notifEnabled, setNotifEnabled, notifTime, setNotifTime, isDark, setIsDark, onClose, T }) {
+  const [keyInput, setKeyInput] = useState(apiKey);
+  const [timeInput, setTimeInput] = useState(notifTime);
+  const [notifStatus, setNotifStatus] = useState("");
+
+  async function requestNotif() {
+    if (!("Notification" in window)) { setNotifStatus("이 브라우저는 알림 미지원"); return; }
+    const perm = await Notification.requestPermission();
+    if (perm === "granted") { setNotifEnabled(true); save("md-notif",true); setNotifStatus("✓ 알림 허용됨"); }
+    else { setNotifStatus("알림이 차단됨. 브라우저 설정에서 허용해주세요."); }
+  }
+  function saveSettings() {
+    setApiKey(keyInput); save("md-apikey",keyInput);
+    setNotifTime(timeInput); save("md-notiftime",timeInput);
+    onClose();
+  }
+
+  return (
+    <div onClick={onClose} style={{position:"fixed",inset:0,zIndex:300,background:"rgba(0,0,0,0.7)",backdropFilter:"blur(6px)",display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
+      <div onClick={e=>e.stopPropagation()} style={{background:T.card,borderRadius:20,width:"100%",maxWidth:400,border:`1px solid ${T.border2}`,boxShadow:"0 24px 64px rgba(0,0,0,0.5)"}}>
+        <div style={{padding:"16px 18px",borderBottom:`1px solid ${T.border}`,display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+          <span style={{color:T.text,fontWeight:800,fontSize:15}}>⚙️ 설정</span>
+          <button onClick={onClose} style={{background:"none",border:"none",color:T.dim,cursor:"pointer",fontSize:18}}>✕</button>
+        </div>
+        <div style={{padding:"16px 18px",display:"flex",flexDirection:"column",gap:16}}>
+
+          {/* Theme */}
+          <div>
+            <div style={{color:T.muted,fontSize:11,fontWeight:700,letterSpacing:1,marginBottom:8}}>테마</div>
+            <div style={{display:"flex",gap:8}}>
+              {[{v:true,label:"🌙 다크"},{v:false,label:"☀️ 라이트"}].map(t=>(
+                <button key={String(t.v)} onClick={()=>{setIsDark(t.v);save("md-theme",t.v);}} style={{flex:1,padding:"9px 0",borderRadius:10,border:"none",cursor:"pointer",fontWeight:700,fontSize:13,background:isDark===t.v?T.blueGrad:"transparent",color:isDark===t.v?"#fff":T.dim,border:isDark===t.v?"none":`1px solid ${T.border}`}}>{t.label}</button>
+              ))}
+            </div>
+          </div>
+
+          {/* Notification */}
+          <div>
+            <div style={{color:T.muted,fontSize:11,fontWeight:700,letterSpacing:1,marginBottom:8}}>🔔 시황 입력 알림</div>
+            <div style={{display:"flex",gap:8,marginBottom:8,alignItems:"center"}}>
+              <input type="time" value={timeInput} onChange={e=>setTimeInput(e.target.value)}
+                style={{background:T.card2,border:`1px solid ${T.border2}`,borderRadius:8,padding:"8px 10px",color:T.text,fontSize:13,outline:"none",fontFamily:"inherit"}}/>
+              <button onClick={requestNotif} style={{flex:1,padding:"9px 0",background:notifEnabled?"rgba(74,222,128,0.12)":T.blueGrad,border:notifEnabled?`1px solid rgba(74,222,128,0.3)`:"none",borderRadius:10,color:notifEnabled?T.green:"#fff",cursor:"pointer",fontSize:12,fontWeight:700}}>
+                {notifEnabled?"✓ 알림 허용됨":"알림 허용"}
+              </button>
+            </div>
+            {notifStatus&&<div style={{color:notifEnabled?T.green:T.red,fontSize:11}}>{notifStatus}</div>}
+            <div style={{color:T.dim,fontSize:11}}>매일 설정 시각에 시황 기록 알림을 보내드려요</div>
+          </div>
+
+          {/* API Key */}
+          <div>
+            <div style={{color:T.muted,fontSize:11,fontWeight:700,letterSpacing:1,marginBottom:6}}>🤖 Anthropic API 키 (AI 시황 초안용)</div>
+            <input value={keyInput} onChange={e=>setKeyInput(e.target.value)} type="password"
+              placeholder="sk-ant-..."
+              style={{width:"100%",background:T.card2,border:`1px solid ${T.border2}`,borderRadius:8,padding:"9px 10px",color:T.text,fontSize:13,outline:"none",fontFamily:"inherit",marginBottom:6}}/>
+            <div style={{color:T.dim,fontSize:11}}>키는 이 기기 로컬에만 저장돼요. <a href="https://console.anthropic.com/" target="_blank" style={{color:T.blue}}>콘솔에서 발급 →</a></div>
+          </div>
+        </div>
+        <div style={{padding:"12px 18px",borderTop:`1px solid ${T.border}`}}>
+          <button onClick={saveSettings} style={{width:"100%",padding:"12px 0",background:"linear-gradient(135deg,#f0c060,#e07830)",border:"none",borderRadius:10,color:"#1a0a00",cursor:"pointer",fontSize:14,fontWeight:800}}>저장</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Sub components (Calendar, Search, Export, TagInput, etc.) ─────
+function QuoteBanner({ quotes, T }) {
+  const [idx,setIdx]=useState(()=>Math.floor(Math.random()*quotes.length));
+  const [anim,setAnim]=useState(false);
+  if (!quotes.length) return null;
+  const q=quotes[idx%quotes.length];
+  function next(){setAnim(false);setTimeout(()=>{setIdx(i=>(i+1)%quotes.length);setAnim(true);},50);}
+  return (
+    <div onClick={next} style={{background:`linear-gradient(135deg,${T.goldBg},rgba(224,120,48,0.04))`,border:`1px solid ${T.goldBorder}`,borderRadius:14,padding:"12px 14px",marginBottom:14,cursor:"pointer"}}>
+      <div style={{color:T.gold,fontSize:9,fontWeight:700,letterSpacing:2,marginBottom:6}}>💡 오늘의 명언 · 탭해서 다음</div>
+      <div key={idx} style={{color:T.text,fontSize:12,lineHeight:1.7,fontStyle:"italic",animation:anim?"fadeIn 0.3s ease":"none"}}>"{q.text}"</div>
+      <div style={{color:T.gold,fontSize:11,fontWeight:700,marginTop:6}}>— {q.author}</div>
+    </div>
+  );
+}
+
+function TagInput({ tags, onChange, T }) {
+  const [input,setInput]=useState("");
+  function add(tag){const t=(tag||input).trim();if(!t)return;const f=t.startsWith("#")?t:"#"+t;if(!tags.includes(f))onChange([...tags,f]);setInput("");}
+  function remove(tag){onChange(tags.filter(t=>t!==tag));}
+  return (
+    <div>
+      <div style={{display:"flex",flexWrap:"wrap",gap:5,marginBottom:7}}>
+        {tags.map(t=>(<span key={t} style={{background:T.goldBg,color:T.gold,fontSize:11,padding:"3px 8px",borderRadius:20,display:"flex",alignItems:"center",gap:4,fontWeight:600}}>{t}<button onClick={()=>remove(t)} style={{background:"none",border:"none",color:T.gold,cursor:"pointer",padding:0,fontSize:11,opacity:0.6}}>✕</button></span>))}
+      </div>
+      <div style={{display:"flex",gap:6,marginBottom:6}}>
+        <input value={input} onChange={e=>setInput(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();add();}}} placeholder="#태그 입력 후 Enter"
+          style={{flex:1,background:T.card,border:`1px solid ${T.border2}`,borderRadius:8,padding:"7px 10px",color:T.text,fontSize:12,outline:"none",fontFamily:"inherit"}}/>
+        <button onClick={()=>add()} style={{background:T.goldBg,border:"none",color:T.gold,padding:"0 12px",borderRadius:8,cursor:"pointer",fontSize:12,fontWeight:700}}>+</button>
+      </div>
+      <div style={{display:"flex",flexWrap:"wrap",gap:5}}>
+        {SUGGESTED_TAGS.filter(t=>!tags.includes(t)).slice(0,8).map(t=>(<button key={t} onClick={()=>add(t)} style={{background:T.card2,border:`1px solid ${T.border}`,color:T.dim,fontSize:11,padding:"3px 8px",borderRadius:20,cursor:"pointer",fontWeight:600}}>{t}</button>))}
+      </div>
+    </div>
+  );
+}
+
+function IndicesRow({ indices, onChange, editing, T }) {
+  const fields=[{key:"kospi",label:"코스피"},{key:"kosdaq",label:"코스닥"},{key:"nasdaq",label:"나스닥"},{key:"sp500",label:"S&P"},{key:"dxy",label:"달러"}];
+  if (!editing) {
+    const filled=fields.filter(f=>indices?.[f.key]);
+    if(!filled.length) return null;
+    return (
+      <div style={{display:"flex",gap:6,flexWrap:"wrap",marginBottom:10}}>
+        {filled.map(f=>(<div key={f.key} style={{background:T.card2,borderRadius:8,padding:"5px 10px",border:`1px solid ${T.border}`}}><div style={{color:T.dim,fontSize:9,fontWeight:700,marginBottom:2}}>{f.label}</div><div style={{color:T.text,fontSize:13,fontWeight:700}}>{indices[f.key]}</div></div>))}
+      </div>
+    );
+  }
+  return (
+    <div style={{background:T.card2,borderRadius:12,padding:12,marginBottom:10,border:`1px solid ${T.border}`}}>
+      <div style={{color:T.muted,fontSize:11,fontWeight:700,marginBottom:8}}>📊 지수</div>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(5,1fr)",gap:6}}>
+        {fields.map(f=>(<div key={f.key}><div style={{color:T.dim,fontSize:10,fontWeight:700,marginBottom:4,textAlign:"center"}}>{f.label}</div><input value={indices?.[f.key]||""} onChange={e=>onChange({...(indices||{}),[f.key]:e.target.value})} placeholder="-" style={{width:"100%",background:T.card,border:`1px solid ${T.border2}`,borderRadius:6,padding:"6px 4px",color:T.text,fontSize:11,outline:"none",textAlign:"center",fontFamily:"inherit"}}/></div>))}
+      </div>
+    </div>
+  );
+}
+
+function SentimentPicker({ value, onChange, editing, T }) {
+  const s=SENTIMENTS.find(s=>s.key===value);
+  if (!editing){if(!s)return null;return(<div style={{display:"inline-flex",alignItems:"center",gap:6,background:s.bg,border:`1px solid ${s.color}30`,borderRadius:20,padding:"4px 12px",marginBottom:10}}><span style={{fontSize:13}}>{s.label}</span></div>);}
+  return (
+    <div style={{background:T.card2,borderRadius:12,padding:12,marginBottom:10,border:`1px solid ${T.border}`}}>
+      <div style={{color:T.muted,fontSize:11,fontWeight:700,marginBottom:8}}>🌡️ 시장 심리</div>
+      <div style={{display:"flex",gap:5}}>
+        {SENTIMENTS.map(s=>(<button key={s.key} onClick={()=>onChange(value===s.key?null:s.key)} style={{flex:1,padding:"7px 2px",borderRadius:8,cursor:"pointer",fontSize:10,fontWeight:700,background:value===s.key?s.bg:"transparent",border:value===s.key?`1px solid ${s.color}60`:`1px solid ${T.border}`,color:value===s.key?s.color:T.dim,transition:"all 0.15s"}}>{s.label.split(" ")[0]}<br/><span style={{fontSize:9}}>{s.label.split(" ")[1]}</span></button>))}
+      </div>
+    </div>
+  );
+}
+
+function NewsLinks({ links, onChange, editing, T }) {
+  const [input,setInput]=useState(""); const [titleInput,setTitleInput]=useState("");
+  function add(){if(!input.trim())return;const url=input.startsWith("http")?input:"https://"+input;onChange([...(links||[]),{url,title:titleInput||url}]);setInput("");setTitleInput("");}
+  if(!editing){if(!links?.length)return null;return(<div style={{marginBottom:10}}><div style={{color:T.dim,fontSize:10,fontWeight:700,letterSpacing:1,marginBottom:6}}>🔗 뉴스 링크</div>{links.map((l,i)=>(<a key={i} href={l.url} target="_blank" rel="noopener" style={{display:"block",color:T.blue,fontSize:12,marginBottom:4,textDecoration:"none",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>↗ {l.title}</a>))}</div>);}
+  return (
+    <div style={{background:T.card2,borderRadius:12,padding:12,marginBottom:10,border:`1px solid ${T.border}`}}>
+      <div style={{color:T.muted,fontSize:11,fontWeight:700,marginBottom:8}}>🔗 뉴스 링크</div>
+      {(links||[]).map((l,i)=>(<div key={i} style={{display:"flex",alignItems:"center",gap:6,marginBottom:6}}><span style={{color:T.blue,fontSize:11,flex:1,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{l.title}</span><button onClick={()=>onChange(links.filter((_,j)=>j!==i))} style={{background:"none",border:"none",color:T.red,cursor:"pointer",fontSize:13,opacity:0.6}}>✕</button></div>))}
+      <input value={titleInput} onChange={e=>setTitleInput(e.target.value)} placeholder="제목 (선택)" style={{width:"100%",background:T.card,border:`1px solid ${T.border2}`,borderRadius:8,padding:"7px 10px",color:T.text,fontSize:12,outline:"none",marginBottom:6,fontFamily:"inherit"}}/>
+      <div style={{display:"flex",gap:6}}>
+        <input value={input} onChange={e=>setInput(e.target.value)} placeholder="https://..." onKeyDown={e=>e.key==="Enter"&&add()} style={{flex:1,background:T.card,border:`1px solid ${T.border2}`,borderRadius:8,padding:"7px 10px",color:T.text,fontSize:12,outline:"none",fontFamily:"inherit"}}/>
+        <button onClick={add} style={{background:"rgba(96,165,250,0.12)",border:"none",color:T.blue,padding:"0 12px",borderRadius:8,cursor:"pointer",fontSize:12,fontWeight:700}}>+</button>
+      </div>
+    </div>
+  );
+}
+
+function ActivityChart({ marketData, T }) {
+  const weeks=10, days=[], today=new Date();
+  for(let i=weeks*7-1;i>=0;i--){const d=new Date(today);d.setDate(d.getDate()-i);const k=dateKey(d);days.push({k,has:!!(marketData[k]?.domestic||marketData[k]?.overseas),starred:!!marketData[k]?.starred});}
+  const grid=[];for(let w=0;w<weeks;w++)grid.push(days.slice(w*7,w*7+7));
+  return (
+    <div style={{background:T.card2,borderRadius:14,padding:"14px 16px",marginBottom:14,border:`1px solid ${T.border}`}}>
+      <div style={{color:T.gold,fontSize:10,fontWeight:700,letterSpacing:2,marginBottom:10}}>기록 현황 (최근 10주)</div>
+      <div style={{display:"flex",gap:3}}>
+        {grid.map((week,wi)=>{const cnt=week.filter(d=>d.has).length;return(<div key={wi} style={{flex:1,display:"flex",flexDirection:"column",gap:2}}>{week.map((day,di)=>(<div key={di} title={day.k} style={{width:"100%",height:8,borderRadius:2,background:day.starred?"rgba(240,192,96,0.9)":day.has?`rgba(240,192,96,${0.2+0.7*(cnt/7)})`:`${T.border}`}}/>))}</div>);})}
+      </div>
+      <div style={{display:"flex",justifyContent:"space-between",marginTop:8}}>
+        <span style={{color:T.dim2,fontSize:10}}>10주 전</span>
+        <span style={{color:T.dim2,fontSize:10}}>총 {Object.keys(marketData).filter(k=>marketData[k]?.domestic||marketData[k]?.overseas).length}일 기록</span>
+        <span style={{color:T.dim2,fontSize:10}}>오늘</span>
+      </div>
+    </div>
+  );
+}
+
+function CalendarPicker({ selected, onSelect, hasData, starredDates, onClose, T }) {
+  const sel=parseKey(selected);
+  const [vy,setVy]=useState(sel.getFullYear()); const [vm,setVm]=useState(sel.getMonth());
+  const today=dateKey(new Date());
+  const firstDay=new Date(vy,vm,1).getDay(); const dim=new Date(vy,vm+1,0).getDate();
+  const cells=[...Array(firstDay).fill(null),...Array.from({length:dim},(_,i)=>i+1)];
+  function prev(){vm===0?(setVy(y=>y-1),setVm(11)):setVm(m=>m-1);}
+  function next(){vm===11?(setVy(y=>y+1),setVm(0)):setVm(m=>m+1);}
+  function pick(d){if(!d)return;onSelect(`${vy}-${String(vm+1).padStart(2,"0")}-${String(d).padStart(2,"0")}`);onClose();}
+  const nb={background:T.card2,border:"none",color:T.muted,width:32,height:32,borderRadius:8,cursor:"pointer",fontSize:18};
+  return (
+    <div onClick={onClose} style={{position:"fixed",inset:0,zIndex:200,background:"rgba(0,0,0,0.75)",backdropFilter:"blur(6px)",display:"flex",alignItems:"center",justifyContent:"center"}}>
+      <div onClick={e=>e.stopPropagation()} style={{background:T.card,borderRadius:20,padding:"20px 16px",width:310,border:`1px solid ${T.border2}`,boxShadow:"0 24px 64px rgba(0,0,0,0.7)"}}>
+        <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:16}}>
+          <button onClick={prev} style={nb}>‹</button>
+          <span style={{color:T.text,fontWeight:800,fontSize:15}}>{vy}년 {vm+1}월</span>
+          <button onClick={next} style={nb}>›</button>
+        </div>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(7,1fr)",marginBottom:6}}>
+          {DAYS.map((d,i)=>(<div key={d} style={{textAlign:"center",fontSize:11,fontWeight:700,paddingBottom:6,color:i===0?"#fc814a":i===6?"#63b3ed":T.dim}}>{d}</div>))}
+        </div>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(7,1fr)",gap:2}}>
+          {cells.map((d,i)=>{
+            if(!d)return<div key={i}/>;
+            const k=`${vy}-${String(vm+1).padStart(2,"0")}-${String(d).padStart(2,"0")}`;
+            const isSel=k===selected,isToday=k===today,isStarred=starredDates.includes(k);
+            const col=(i%7===0)?"#fc814a":(i%7===6)?"#63b3ed":T.text;
+            return(<button key={i} onClick={()=>pick(d)} style={{background:isSel?"linear-gradient(135deg,#f0c060,#e07830)":isToday?T.goldBg:"transparent",border:isToday&&!isSel?`1px solid ${T.goldBorder}`:"1px solid transparent",borderRadius:8,padding:"8px 0",cursor:"pointer",color:isSel?"#1a0a00":col,fontWeight:isSel||isToday?800:500,fontSize:13,position:"relative"}}>
+              {d}
+              {isStarred&&!isSel&&<span style={{position:"absolute",top:1,right:2,fontSize:8}}>⭐</span>}
+              {hasData(k)&&!isSel&&!isStarred&&<span style={{position:"absolute",bottom:2,left:"50%",transform:"translateX(-50%)",width:4,height:4,borderRadius:"50%",background:T.gold,display:"block"}}/>}
+            </button>);
+          })}
+        </div>
+        <button onClick={onClose} style={{width:"100%",marginTop:14,padding:"10px 0",background:T.card2,border:`1px solid ${T.border}`,borderRadius:10,color:T.dim,cursor:"pointer",fontSize:13}}>닫기</button>
+      </div>
+    </div>
+  );
+}
+
+function SearchModal({ marketData, quotes, principles, onSelectDate, onClose, T }) {
+  const [q,setQ]=useState(""); const inputRef=useRef();
+  useEffect(()=>{inputRef.current?.focus();},[]);
+  const results=useMemo(()=>{
+    if(!q.trim())return[];const lq=q.toLowerCase();const out=[];
+    Object.entries(marketData).forEach(([dk,v])=>{const text=((v.domestic||"")+" "+(v.overseas||"")+" "+((v.tags||[]).join(" "))).toLowerCase();if(text.includes(lq))out.push({type:"market",date:dk,tags:v.tags||[],domestic:v.domestic,overseas:v.overseas,starred:v.starred,sentiment:v.sentiment});});
+    quotes.forEach(q2=>{if((q2.text+q2.author+(q2.tags||[]).join(" ")).toLowerCase().includes(lq))out.push({type:"quote",...q2});});
+    principles.forEach(p=>{if((p.text+p.category).toLowerCase().includes(lq))out.push({type:"principle",...p});});
+    return out;
+  },[q,marketData,quotes,principles]);
+  function hl(text){if(!q.trim()||typeof text!=='string')return text;const parts=text.split(new RegExp(`(${q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')})`, "gi"));return parts.map((p,i)=>p.toLowerCase()===q.toLowerCase()?<mark key={i} style={{background:T.goldBg,color:T.gold,borderRadius:2,padding:"0 1px"}}>{p}</mark>:p);}
+  return (
+    <div onClick={onClose} style={{position:"fixed",inset:0,zIndex:200,background:"rgba(0,0,0,0.8)",backdropFilter:"blur(6px)",display:"flex",alignItems:"flex-start",justifyContent:"center",paddingTop:60}}>
+      <div onClick={e=>e.stopPropagation()} style={{background:T.card,borderRadius:20,width:"90%",maxWidth:420,maxHeight:"75vh",display:"flex",flexDirection:"column",border:`1px solid ${T.border2}`,boxShadow:"0 24px 64px rgba(0,0,0,0.7)"}}>
+        <div style={{padding:"14px 16px",borderBottom:`1px solid ${T.border}`,display:"flex",alignItems:"center",gap:10}}>
+          <span>🔍</span>
+          <input ref={inputRef} value={q} onChange={e=>setQ(e.target.value)} placeholder="시황, 명언, 원칙, 태그 검색..."
+            style={{flex:1,background:"none",border:"none",color:T.text,fontSize:15,outline:"none",fontFamily:"inherit"}}/>
+          {q&&<button onClick={()=>setQ("")} style={{background:"none",border:"none",color:T.dim,cursor:"pointer",fontSize:16}}>✕</button>}
+        </div>
+        <div style={{overflowY:"auto",flex:1}}>
+          {!q.trim()&&<div style={{padding:"28px 0",textAlign:"center",color:T.dim}}><div style={{fontSize:26,marginBottom:8}}>🔍</div><div style={{fontSize:13}}>시황, 명언, 투자 원칙 검색</div></div>}
+          {q.trim()&&!results.length&&<div style={{padding:"28px 0",textAlign:"center",color:T.dim}}><div style={{fontSize:26,marginBottom:8}}>😶</div><div style={{fontSize:13}}>결과 없음</div></div>}
+          {results.map((r,i)=>(
+            <div key={i} onClick={()=>{if(r.type==="market"){onSelectDate(r.date);onClose();}}} style={{padding:"12px 16px",borderBottom:`1px solid ${T.border}`,cursor:r.type==="market"?"pointer":"default"}}>
+              {r.type==="market"&&<><div style={{display:"flex",alignItems:"center",gap:6,marginBottom:4}}><span>📊</span><span style={{color:T.gold,fontSize:12,fontWeight:700}}>{r.date}</span>{r.starred&&<span>⭐</span>}<span style={{color:T.blue,fontSize:10,marginLeft:"auto"}}>→ 이동</span></div>{r.domestic&&<div style={{color:T.muted,fontSize:12,marginBottom:2}}>🇰🇷 {hl(r.domestic.slice(0,50))}</div>}{r.overseas&&<div style={{color:T.muted,fontSize:12}}>🌐 {hl(r.overseas.slice(0,50))}</div>}</>}
+              {r.type==="quote"&&<><div style={{display:"flex",alignItems:"center",gap:6,marginBottom:4}}><span>💬</span><span style={{color:T.gold,fontSize:12,fontWeight:700}}>{hl(r.author||"미상")}</span></div><div style={{color:T.muted,fontSize:12,fontStyle:"italic"}}>"{hl(r.text.slice(0,70))}"</div></>}
+              {r.type==="principle"&&<><div style={{display:"flex",alignItems:"center",gap:6,marginBottom:4}}><span>🎯</span><span style={{color:T.blue,fontSize:11}}>{r.category}</span></div><div style={{color:T.muted,fontSize:12}}>{hl(r.text.slice(0,70))}</div></>}
+            </div>
+          ))}
+        </div>
+        <div style={{padding:"10px 16px",borderTop:`1px solid ${T.border}`,display:"flex",justifyContent:"space-between"}}>
+          <span style={{color:T.dim,fontSize:11}}>{results.length>0?`${results.length}개 결과`:""}</span>
+          <button onClick={onClose} style={{background:"none",border:"none",color:T.dim,cursor:"pointer",fontSize:13}}>닫기</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ExportModal({ marketData, onClose, T }) {
+  const [month,setMonth]=useState(()=>{const t=new Date();return`${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,"0")}`;});
+  const [copied,setCopied]=useState(false);
+  const text=useMemo(()=>{
+    const keys=Object.keys(marketData).filter(k=>k.startsWith(month)).sort();
+    if(!keys.length)return"해당 월의 기록이 없습니다.";
+    return keys.map(dk=>{const v=marketData[dk];const d=parseKey(dk);const day=DAYS[d.getDay()];const s=SENTIMENTS.find(s=>s.key===v.sentiment);let out=`### ${dk} (${day}요일)`;if(s)out+=`  ${s.label}`;if(v.starred)out+="  ⭐";if(v.domestic)out+=`\n🇰🇷 ${v.domestic}`;if(v.overseas)out+=`\n🌐 ${v.overseas}`;if(v.tags?.length)out+=`\n${v.tags.join(" ")}`;return out;}).join("\n\n---\n\n");
+  },[marketData,month]);
+  const months=[...new Set(Object.keys(marketData).map(k=>k.slice(0,7)))].sort().reverse();
+  if(!months.length) months.push(month);
+  function copy(){navigator.clipboard.writeText(text).then(()=>{setCopied(true);setTimeout(()=>setCopied(false),2000)});}
+  return (
+    <div onClick={onClose} style={{position:"fixed",inset:0,zIndex:200,background:"rgba(0,0,0,0.8)",backdropFilter:"blur(6px)",display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
+      <div onClick={e=>e.stopPropagation()} style={{background:T.card,borderRadius:20,width:"100%",maxWidth:440,maxHeight:"80vh",display:"flex",flexDirection:"column",border:`1px solid ${T.border2}`}}>
+        <div style={{padding:"16px 18px",borderBottom:`1px solid ${T.border}`,display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+          <span style={{color:T.text,fontWeight:800,fontSize:15}}>📤 내보내기</span>
+          <button onClick={onClose} style={{background:"none",border:"none",color:T.dim,cursor:"pointer",fontSize:18}}>✕</button>
+        </div>
+        <div style={{padding:"12px 18px",borderBottom:`1px solid ${T.border}`,display:"flex",gap:8,alignItems:"center"}}>
+          <span style={{color:T.muted,fontSize:12}}>월 선택</span>
+          <select value={month} onChange={e=>setMonth(e.target.value)} style={{background:T.card2,border:`1px solid ${T.border}`,borderRadius:8,padding:"6px 10px",color:T.text,fontSize:13,outline:"none",cursor:"pointer"}}>
+            {months.map(m=><option key={m} value={m}>{m}</option>)}
+          </select>
+        </div>
+        <div style={{flex:1,overflowY:"auto",padding:"12px 18px"}}>
+          <pre style={{color:T.muted,fontSize:12,lineHeight:1.7,whiteSpace:"pre-wrap",fontFamily:"inherit"}}>{text}</pre>
+        </div>
+        <div style={{padding:"12px 18px",borderTop:`1px solid ${T.border}`}}>
+          <button onClick={copy} style={{width:"100%",padding:"12px 0",background:copied?"rgba(74,222,128,0.15)":"linear-gradient(135deg,#f0c060,#e07830)",border:copied?"1px solid rgba(74,222,128,0.3)":"none",borderRadius:10,color:copied?T.green:"#1a0a00",cursor:"pointer",fontSize:14,fontWeight:800}}>{copied?"✓ 복사됨!":"📋 클립보드 복사"}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Main App ──────────────────────────────────────────────────────
+function App() {
+  const today=new Date();
+  const [isDark,setIsDark]=useState(()=>load("md-theme",true));
+  const T=isDark?DARK:LIGHT;
+
+  const [tab,setTab]=useState("market");
+  const [mTab,setMTab]=useState("domestic");
+  const [selDate,setSelDate]=useState(dateKey(today));
+  const [marketData,setMarketData]=useState(()=>load("md-market2",DEFAULT_MARKET));
+  const [quotes,setQuotes]=useState(()=>load("md-quotes2",DEFAULT_QUOTES));
+  const [principles,setPrinciples]=useState(()=>load("md-principles",DEFAULT_PRINCIPLES));
+  const [editText,setEditText]=useState("");
+  const [editTags,setEditTags]=useState([]);
+  const [editIndices,setEditIndices]=useState({});
+  const [editSentiment,setEditSentiment]=useState(null);
+  const [editLinks,setEditLinks]=useState([]);
+  const [editing,setEditing_]=useState(false);
+  function setEditing(v){ setEditing_(v); editingRef.current=v; }
+  const [showCal,setShowCal]=useState(false);
+  const [showSearch,setShowSearch]=useState(false);
+  const [showExport,setShowExport]=useState(false);
+  const [showSettings,setShowSettings]=useState(false);
+  const [showQForm,setShowQForm]=useState(false);
+  const [newQ,setNewQ]=useState({text:"",author:"",category:"투자",tags:[]});
+  const [qFilter,setQFilter]=useState("전체");
+  const [tagFilter,setTagFilter]=useState(null);
+  const [saved,setSaved]=useState(false);
+  const [activeView,setActiveView]=useState("list");
+  const [starAnim,setStarAnim]=useState(false);
+  const [apiKey,setApiKey]=useState(()=>load("md-apikey",""));
+  const [notifEnabled,setNotifEnabled]=useState(()=>load("md-notif",false));
+  const [notifTime,setNotifTime]=useState(()=>load("md-notiftime","16:00"));
+  const [aiLoading,setAiLoading]=useState(false);
+  const [aiError,setAiError]=useState("");
+  const notifTimer=useRef(null);
+  const [syncStatus,setSyncStatus]=useState("idle"); // idle|syncing|synced|error
+  const editingRef=useRef(false); // onSnapshot 충돌 방지용
+
+  // Firebase 실시간 동기화 (onSnapshot)
+  useEffect(()=>{
+    const unsubs = [];
+    function setupListeners() {
+      if (!window.__firebase) {
+        window.addEventListener("firebaseReady", setupListeners, {once:true});
+        return;
+      }
+      setSyncStatus("syncing");
+      // 시황 데이터 실시간 감지
+      unsubs.push(window.__firebase.onSnapshot("sihwang","md-market2", (data)=>{
+        saveLocal("md-market2", data);
+        if (!editingRef.current) {
+          // 편집 중이 아닐 때만 화면 업데이트 (편집 중 덮어쓰기 방지)
+          setMarketData(data);
+        }
+        setSyncStatus("synced");
+        setTimeout(()=>setSyncStatus("idle"),2000);
+      }));
+      // 명언 실시간 감지
+      unsubs.push(window.__firebase.onSnapshot("sihwang","md-quotes2", (data)=>{
+        setQuotes(data);
+        saveLocal("md-quotes2", data);
+      }));
+      // 투자원칙 실시간 감지
+      unsubs.push(window.__firebase.onSnapshot("sihwang","md-principles", (data)=>{
+        setPrinciples(data);
+        saveLocal("md-principles", data);
+      }));
+    }
+    setupListeners();
+    return () => unsubs.forEach(u => u && u());
+  },[]);
+
+  // Theme apply
+  useEffect(()=>{ document.body.style.background=T.bg; },[isDark]);
+
+  // Notification setup
+  useEffect(()=>{
+    if(notifTimer.current) clearTimeout(notifTimer.current);
+    if(notifEnabled) notifTimer.current=setupNotification(true,notifTime);
+    return()=>{ if(notifTimer.current) clearTimeout(notifTimer.current); };
+  },[notifEnabled,notifTime]);
+
+  const selObj=parseKey(selDate);
+  const dayLabel=DAYS[selObj.getDay()];
+  const isToday=dateKey(today)===selDate;
+  const entry=marketData[selDate]||{};
+  const content=entry[mTab]||"";
+
+  useEffect(()=>{
+    const e=marketData[selDate]||{};
+    setEditText(e[mTab]||""); setEditTags(e.tags||[]); setEditIndices(e.indices||{});
+    setEditSentiment(e.sentiment||null); setEditLinks(e.links||[]); setEditing(false);
+  },[selDate,mTab]);
+
+  function changeDate(delta){const d=parseKey(selDate);d.setDate(d.getDate()+delta);setSelDate(dateKey(d));}
+
+  function saveMarket(){
+    const currentEntry=marketData[selDate]||{};
+    const updated={...marketData,[selDate]:{...currentEntry,[mTab]:editText,tags:editTags,indices:editIndices,sentiment:editSentiment,links:editLinks,starred:currentEntry.starred||false}};
+    setMarketData(updated);save("md-market2",updated);setEditing(false);setSaved(true);setTimeout(()=>setSaved(false),1800);
+  }
+  function toggleStar(){
+    const cur=marketData[selDate]||{};
+    const updated={...marketData,[selDate]:{...cur,starred:!cur.starred}};
+    setMarketData(updated);save("md-market2",updated);setStarAnim(true);setTimeout(()=>setStarAnim(false),300);
+  }
+  function addQuote(){if(!newQ.text.trim())return;const u=[...quotes,{...newQ,id:Date.now()}];setQuotes(u);save("md-quotes2",u);setNewQ({text:"",author:"",category:"투자",tags:[]});setShowQForm(false);}
+  function delQuote(id){
+    const u=quotes.filter(q=>q.id!==id);
+    setQuotes(u);save("md-quotes2",u);
+    // 삭제 후 해당 태그가 더 이상 없으면 필터 해제
+    if(tagFilter && !u.some(q=>(q.tags||[]).includes(tagFilter))) setTagFilter(null);
+  }
+
+  async function handleAIDraft(){
+    if(!apiKey){setAiError("설정에서 API 키를 먼저 입력해주세요.");setTimeout(()=>setAiError(""),3000);return;}
+    setAiLoading(true);setAiError("");
+    try{
+      const draft=await generateAIDraft(apiKey,selDate,mTab);
+      setEditText(prev=>prev?prev+"\n\n[AI 초안]\n"+draft:"[AI 초안]\n"+draft);
+      if(!editing)setEditing(true);
+    }catch(e){setAiError("오류: "+e.message);}
+    setAiLoading(false);
+  }
+
+  const hasData=k=>!!(marketData[k]?.domestic||marketData[k]?.overseas);
+  const starredDates=Object.keys(marketData).filter(k=>marketData[k]?.starred);
+  const cats=["전체",...Array.from(new Set(quotes.map(q=>q.category)))];
+  const allTags=Array.from(new Set(quotes.flatMap(q=>q.tags||[])));
+  let fQuotes=qFilter==="전체"?quotes:quotes.filter(q=>q.category===qFilter);
+  if(tagFilter)fQuotes=fQuotes.filter(q=>(q.tags||[]).includes(tagFilter));
+  const recentDates=Object.keys(marketData).filter(hasData).sort().reverse().slice(0,6);
+  const starredMarket=Object.keys(marketData).filter(k=>marketData[k]?.starred).sort().reverse();
+
+  const btn=(extra={})=>({background:T.card2,border:`1px solid ${T.border}`,color:T.muted,borderRadius:8,cursor:"pointer",padding:"8px 10px",fontSize:13,fontWeight:600,...extra});
+  const cancelBtn={flex:1,padding:"11px 0",background:T.card2,border:`1px solid ${T.border}`,borderRadius:10,color:T.dim,cursor:"pointer",fontSize:13,fontWeight:600};
+  const saveBtn={flex:2,padding:"11px 0",background:"linear-gradient(135deg,#f0c060,#e07830)",border:"none",borderRadius:10,color:"#1a0a00",cursor:"pointer",fontSize:13,fontWeight:800};
+  const arrowBtn={background:T.card2,border:"none",color:T.dim,width:32,height:32,borderRadius:8,cursor:"pointer",fontSize:18};
+  const inp={width:"100%",background:T.card2,border:`1px solid ${T.border2}`,borderRadius:8,padding:"9px 10px",color:T.text,fontSize:13,outline:"none",boxSizing:"border-box",marginBottom:8,fontFamily:"inherit",display:"block"};
+  const TABS = [
+    {id:"market",label:"📊 시황"},
+    {id:"quotes",label:"💬 명언"},
+    {id:"principles",label:"🎯 원칙"},
+    {id:"review",label:"📅 리뷰"},
+  ];
+
+  return (
+    <div style={{minHeight:"100vh",background:T.bg,display:"flex",justifyContent:"center",fontFamily:"'Noto Sans KR','Apple SD Gothic Neo',sans-serif",transition:"background 0.3s"}}>
+      {showCal&&<CalendarPicker selected={selDate} onSelect={setSelDate} hasData={hasData} starredDates={starredDates} onClose={()=>setShowCal(false)} T={T}/>}
+      {showSearch&&<SearchModal marketData={marketData} quotes={quotes} principles={principles} onSelectDate={d=>{setSelDate(d);setTab("market");}} onClose={()=>setShowSearch(false)} T={T}/>}
+      {showExport&&<ExportModal marketData={marketData} onClose={()=>setShowExport(false)} T={T}/>}
+      {showSettings&&<SettingsModal apiKey={apiKey} setApiKey={setApiKey} notifEnabled={notifEnabled} setNotifEnabled={setNotifEnabled} notifTime={notifTime} setNotifTime={setNotifTime} isDark={isDark} setIsDark={setIsDark} onClose={()=>setShowSettings(false)} T={T}/>}
+
+      <div style={{width:"100%",maxWidth:480,minHeight:"100vh",background:T.card,display:"flex",flexDirection:"column",boxShadow:"0 0 80px rgba(0,0,0,0.3)",transition:"background 0.3s"}}>
+
+        {/* Header */}
+        <div style={{background:T.header,padding:"18px 16px 0",borderBottom:`1px solid ${T.border}`}}>
+          <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:12}}>
+            <div>
+              <div style={{color:"#f0c060",fontSize:10,fontWeight:700,letterSpacing:3,marginBottom:2}}>MARKET DIARY</div>
+              <div style={{color:"#fff",fontSize:21,fontWeight:800,letterSpacing:-0.5}}>시황 노트</div>
+            </div>
+            <div style={{display:"flex",gap:6}}>
+              <button onClick={()=>setShowExport(true)} style={{...btn(),padding:"7px 9px"}}>📤</button>
+              <button onClick={()=>setShowSearch(true)} style={{...btn(),padding:"7px 12px"}}>🔍</button>
+              <button onClick={()=>setShowSettings(true)} style={{...btn(),padding:"7px 9px"}}>⚙️</button>
+            </div>
+          </div>
+          <div style={{display:"flex",overflowX:"auto"}}>
+            {TABS.map(t=>(
+              <button key={t.id} onClick={()=>setTab(t.id)} style={{flex:1,padding:"9px 4px",background:"none",border:"none",cursor:"pointer",color:tab===t.id?"#f0c060":"rgba(255,255,255,0.4)",fontSize:12,fontWeight:700,borderBottom:tab===t.id?"2px solid #f0c060":"2px solid transparent",whiteSpace:"nowrap",transition:"all 0.2s"}}>{t.label}</button>
+            ))}
+          </div>
+        </div>
+
+        <div style={{flex:1,overflowY:"auto",padding:14}}>
+
+          {/* ── MARKET ── */}
+          {tab==="market"&&<>
+            <div style={{display:"flex",gap:5,marginBottom:12,overflowX:"auto"}}>
+              {[{id:"list",label:"📋 기록"},{id:"stats",label:"📈 현황"},{id:"starred",label:"⭐ 즐겨찾기"}].map(v=>(
+                <button key={v.id} onClick={()=>setActiveView(v.id)} style={{padding:"6px 12px",borderRadius:20,cursor:"pointer",fontSize:11,fontWeight:700,whiteSpace:"nowrap",background:activeView===v.id?T.goldBg:"transparent",color:activeView===v.id?T.gold:T.dim,border:activeView===v.id?`1px solid ${T.goldBorder}`:`1px solid transparent`}}>{v.label}</button>
+              ))}
+            </div>
+
+            {activeView==="stats"&&<ActivityChart marketData={marketData} T={T}/>}
+
+            {activeView==="starred"&&(
+              <div>
+                {starredMarket.length===0&&<div style={{textAlign:"center",padding:"40px 0",color:T.dim}}><div style={{fontSize:28,marginBottom:8}}>⭐</div><div style={{fontSize:13}}>중요한 날에 별표를 달아보세요</div></div>}
+                {starredMarket.map(dk=>{const v=marketData[dk];const day=DAYS[parseKey(dk).getDay()];const s=SENTIMENTS.find(s=>s.key===v.sentiment);return(
+                  <button key={dk} onClick={()=>{setSelDate(dk);setActiveView("list");}} style={{width:"100%",background:T.card2,border:`1px solid ${T.goldBorder}`,borderRadius:12,padding:"12px 14px",cursor:"pointer",marginBottom:8,textAlign:"left"}}>
+                    <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:5}}><span style={{color:T.gold,fontSize:12,fontWeight:700}}>⭐ {dk}</span><span style={{color:T.dim,fontSize:11}}>{day}요일</span>{s&&<span style={{fontSize:11,color:s.color}}>{s.label}</span>}</div>
+                    {v.domestic&&<div style={{color:T.muted,fontSize:12,marginBottom:2}}>🇰🇷 {v.domestic.slice(0,55)}{v.domestic.length>55?"...":""}</div>}
+                    {v.overseas&&<div style={{color:T.muted,fontSize:12}}>🌐 {v.overseas.slice(0,55)}{v.overseas.length>55?"...":""}</div>}
+                  </button>);
+                })}
+              </div>
+            )}
+
+            {activeView==="list"&&<>
+              {/* Date bar */}
+              <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",background:T.card2,borderRadius:14,padding:"10px 12px",marginBottom:10,border:`1px solid ${T.border}`}}>
+                <button onClick={()=>changeDate(-1)} style={arrowBtn}>‹</button>
+                <button onClick={()=>setShowCal(true)} style={{background:"none",border:"none",cursor:"pointer",padding:"4px 8px",borderRadius:10,textAlign:"center"}}>
+                  <div style={{display:"flex",alignItems:"center",gap:6,justifyContent:"center"}}>
+                    <span>📅</span>
+                    <span style={{color:T.text,fontWeight:800,fontSize:15}}>{formatDate(selObj)}</span>
+                    <span style={{background:dayLabel==="토"?"rgba(99,179,237,0.15)":dayLabel==="일"?"rgba(252,129,74,0.15)":T.goldBg,color:dayLabel==="토"?"#63b3ed":dayLabel==="일"?"#fc814a":T.gold,fontSize:11,fontWeight:800,padding:"2px 7px",borderRadius:20}}>{dayLabel}</span>
+                    {isToday&&<span style={{background:"rgba(74,222,128,0.12)",color:"#4ade80",fontSize:10,fontWeight:700,padding:"2px 7px",borderRadius:20}}>오늘</span>}
+                  </div>
+                  <div style={{color:T.dim2,fontSize:10,marginTop:2}}>달력 열기 ▾</div>
+                </button>
+                <button onClick={()=>changeDate(1)} style={arrowBtn}>›</button>
+              </div>
+
+              {/* Star + Sentiment row */}
+              <div style={{display:"flex",gap:8,marginBottom:10,alignItems:"center"}}>
+                <button onClick={toggleStar} className={starAnim?"pop":""} style={{padding:"7px 14px",borderRadius:10,cursor:"pointer",fontSize:12,fontWeight:700,background:entry.starred?T.goldBg:"transparent",color:entry.starred?T.gold:T.dim,border:entry.starred?`1px solid ${T.goldBorder}`:`1px solid ${T.border}`,transition:"all 0.2s"}}>{entry.starred?"⭐ 저장됨":"☆ 즐겨찾기"}</button>
+                {entry.sentiment&&<div style={{display:"flex",alignItems:"center",padding:"7px 12px",borderRadius:10,background:SENTIMENTS.find(s=>s.key===entry.sentiment)?.bg,fontSize:12,fontWeight:700,color:SENTIMENTS.find(s=>s.key===entry.sentiment)?.color}}>{SENTIMENTS.find(s=>s.key===entry.sentiment)?.label}</div>}
+              </div>
+
+              {/* Domestic/Overseas */}
+              <div style={{display:"flex",gap:8,marginBottom:10}}>
+                {[{id:"domestic",label:"🇰🇷 국내"},{id:"overseas",label:"🌐 해외"}].map(t=>(
+                  <button key={t.id} onClick={()=>setMTab(t.id)} style={{flex:1,padding:"9px 0",background:mTab===t.id?T.blueGrad:T.card2,border:mTab===t.id?`1px solid ${T.blue}`:`1px solid ${T.border}`,borderRadius:10,cursor:"pointer",color:mTab===t.id?"#fff":T.dim,fontSize:13,fontWeight:700,boxShadow:mTab===t.id?"0 4px 14px rgba(37,99,235,0.2)":"none"}}>{t.label}</button>
+                ))}
+              </div>
+
+              {/* AI Draft button */}
+              <div style={{marginBottom:10}}>
+                <button onClick={handleAIDraft} disabled={aiLoading} style={{width:"100%",padding:"9px 0",background:T.card2,border:`1px solid ${T.border}`,borderRadius:10,color:aiLoading?T.dim:T.blue,cursor:aiLoading?"not-allowed":"pointer",fontSize:12,fontWeight:700,display:"flex",alignItems:"center",justifyContent:"center",gap:6}}>
+                  {aiLoading?<><span className="spin">⟳</span>AI 초안 생성 중...</>:<>🤖 AI 시황 초안 생성</>}
+                </button>
+                {aiError&&<div style={{color:T.red,fontSize:11,marginTop:4,textAlign:"center"}}>{aiError}</div>}
+              </div>
+
+              {/* View mode */}
+              {!editing&&<>
+                <IndicesRow indices={entry.indices} onChange={()=>{}} editing={false} T={T}/>
+                {entry.tags?.length>0&&<div style={{display:"flex",gap:5,flexWrap:"wrap",marginBottom:10}}>{entry.tags.map(t=>(<span key={t} style={{background:T.goldBg,color:T.gold,fontSize:11,padding:"3px 9px",borderRadius:20,fontWeight:600}}>{t}</span>))}</div>}
+                <div style={{background:T.card2,borderRadius:12,padding:16,border:`1px solid ${T.border}`,minHeight:120,marginBottom:8}}>
+                  {content?<p style={{color:T.text2,fontSize:14,lineHeight:1.8,margin:0,whiteSpace:"pre-wrap"}}>{content}</p>:<div style={{textAlign:"center",paddingTop:18}}><div style={{fontSize:26,marginBottom:6}}>📝</div><div style={{color:T.dim,fontSize:13}}>{mTab==="domestic"?"국내 시황을 기록해보세요":"해외 시황을 기록해보세요"}</div></div>}
+                </div>
+                <NewsLinks links={entry.links} onChange={()=>{}} editing={false} T={T}/>
+                {saved&&<div style={{textAlign:"center",color:T.green,fontSize:12,padding:"5px 0"}}>✓ 저장되었습니다</div>}
+                <button onClick={async()=>{
+  // Firebase에서 최신 데이터 가져와서 편집창에 바로 꽂기
+  let latestEntry = marketData[selDate] || {};
+  if(window.__firebase){
+    try {
+      const latest = await window.__firebase.loadData("sihwang","md-market2");
+      if(latest){
+        setMarketData(latest);
+        saveLocal("md-market2", latest);
+        latestEntry = latest[selDate] || {};
+      }
+    } catch(e) {}
+  }
+  // 최신 데이터로 편집창 초기화
+  setEditText(latestEntry[mTab] || "");
+  setEditTags(latestEntry.tags || []);
+  setEditIndices(latestEntry.indices || {});
+  setEditSentiment(latestEntry.sentiment || null);
+  setEditLinks(latestEntry.links || []);
+  setEditing(true);
+}} style={{width:"100%",marginTop:4,padding:"11px 0",background:content?T.card2:T.blueGrad,border:content?`1px solid ${T.border}`:"none",borderRadius:10,color:content?T.dim:"#fff",cursor:"pointer",fontSize:13,fontWeight:700}}>{content?"✏️ 수정":"✏️ 작성하기"}</button>
+              </>}
+
+              {/* Edit mode */}
+              {editing&&<>
+                <IndicesRow indices={editIndices} onChange={setEditIndices} editing={true} T={T}/>
+                <SentimentPicker value={editSentiment} onChange={setEditSentiment} editing={true} T={T}/>
+                <textarea value={editText} onChange={e=>setEditText(e.target.value)} placeholder={mTab==="domestic"?"국내 시황 메모...":"해외 시황 메모..."}
+                  style={{width:"100%",minHeight:160,background:T.card2,border:`1px solid ${T.blue}`,borderRadius:12,padding:14,color:T.text,fontSize:14,lineHeight:1.75,resize:"vertical",outline:"none",boxSizing:"border-box",fontFamily:"inherit",marginBottom:10}}
+                  autoFocus/>
+                <div style={{background:T.card2,borderRadius:12,padding:12,marginBottom:8,border:`1px solid ${T.border}`}}>
+                  <div style={{color:T.muted,fontSize:11,fontWeight:700,marginBottom:8}}>태그</div>
+                  <TagInput tags={editTags} onChange={setEditTags} T={T}/>
+                </div>
+                <NewsLinks links={editLinks} onChange={setEditLinks} editing={true} T={T}/>
+                <div style={{display:"flex",gap:8,marginTop:4}}><button onClick={()=>setEditing(false)} style={cancelBtn}>취소</button><button onClick={saveMarket} style={saveBtn}>💾 저장</button></div>
+              </>}
+
+              {/* Recent */}
+              {recentDates.length>0&&!editing&&<div style={{marginTop:18}}>
+                <div style={{color:T.dim2,fontSize:10,fontWeight:700,letterSpacing:2,marginBottom:8}}>최근 기록</div>
+                {recentDates.map(dk=>{const day=DAYS[parseKey(dk).getDay()];const v=marketData[dk];const s=SENTIMENTS.find(s=>s.key===v?.sentiment);return(
+                  <button key={dk} onClick={()=>setSelDate(dk)} style={{width:"100%",background:dk===selDate?T.blueBg:"transparent",border:dk===selDate?`1px solid rgba(59,130,246,0.2)`:`1px solid transparent`,borderRadius:8,padding:"8px 10px",cursor:"pointer",display:"flex",alignItems:"center",gap:8,marginBottom:3,textAlign:"left"}}>
+                    <span style={{color:day==="토"?"#63b3ed":day==="일"?"#fc814a":T.dim,fontSize:11,fontWeight:700,minWidth:22}}>{day}</span>
+                    <span style={{color:T.dim,fontSize:12}}>{dk.slice(5).replace("-",".")}</span>
+                    {v?.starred&&<span style={{fontSize:11}}>⭐</span>}
+                    {s&&<span style={{fontSize:11,color:s.color}}>{s.label.split(" ")[0]}</span>}
+                    <div style={{flex:1,display:"flex",gap:4}}>
+                      {v?.domestic&&<span style={{background:T.blueBg,color:"#60a5fa",fontSize:10,padding:"1px 5px",borderRadius:4}}>국내</span>}
+                      {v?.overseas&&<span style={{background:"rgba(16,185,129,0.1)",color:"#34d399",fontSize:10,padding:"1px 5px",borderRadius:4}}>해외</span>}
+                    </div>
+                  </button>);})}
+              </div>}
+            </>}
+          </>}
+
+          {/* ── QUOTES ── */}
+          {tab==="quotes"&&<>
+            <QuoteBanner quotes={quotes} T={T}/>
+            <div style={{display:"flex",gap:5,overflowX:"auto",marginBottom:8,paddingBottom:2}}>
+              {cats.map(cat=>(<button key={cat} onClick={()=>setQFilter(cat)} style={{padding:"6px 13px",borderRadius:20,cursor:"pointer",whiteSpace:"nowrap",fontSize:12,fontWeight:700,background:qFilter===cat?"linear-gradient(135deg,#f0c060,#e07830)":T.card2,color:qFilter===cat?"#1a0a00":T.dim,border:qFilter===cat?"none":`1px solid ${T.border}`}}>{cat}</button>))}
+            </div>
+            {allTags.length>0&&<div style={{display:"flex",gap:5,overflowX:"auto",marginBottom:10,paddingBottom:2}}>{[null,...allTags].map(t=>(<button key={t||"all"} onClick={()=>setTagFilter(t)} style={{padding:"4px 10px",borderRadius:20,cursor:"pointer",whiteSpace:"nowrap",fontSize:11,fontWeight:600,background:tagFilter===t&&t?T.goldBg:"transparent",color:tagFilter===t&&t?T.gold:T.dim,border:tagFilter===t&&t?`1px solid ${T.goldBorder}`:`1px solid transparent`}}>{t||"전체 태그"}</button>))}</div>}
+            <div style={{color:T.dim2,fontSize:11,marginBottom:10}}>{fQuotes.length}개의 명언</div>
+            {fQuotes.map(q=>(<div key={q.id} style={{background:T.card2,borderRadius:14,padding:14,marginBottom:10,borderLeft:"3px solid #f0c060",border:`1px solid ${T.border}`,borderLeftWidth:3,borderLeftColor:"#f0c060"}}>
+              <div style={{color:T.text2,fontSize:14,lineHeight:1.8,fontStyle:"italic",marginBottom:8}}>"{q.text}"</div>
+              {(q.tags||[]).length>0&&<div style={{display:"flex",gap:4,flexWrap:"wrap",marginBottom:8}}>{q.tags.map(t=>(<button key={t} onClick={()=>setTagFilter(tagFilter===t?null:t)} style={{background:T.goldBg,color:T.gold,fontSize:10,padding:"2px 7px",borderRadius:10,border:"none",cursor:"pointer",fontWeight:600}}>{t}</button>))}</div>}
+              <div style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+                <div style={{display:"flex",alignItems:"center",gap:7}}>
+                  <span style={{color:T.gold,fontSize:12,fontWeight:700}}>— {q.author||"미상"}</span>
+                  <span style={{background:T.goldBg,color:T.gold,fontSize:10,padding:"2px 7px",borderRadius:4,fontWeight:600,opacity:0.7}}>{q.category}</span>
+                </div>
+                <button onClick={()=>delQuote(q.id)} style={{background:"transparent",border:"none",color:T.red,width:26,height:26,borderRadius:6,cursor:"pointer",fontSize:12,opacity:0.5}}>✕</button>
+              </div>
+            </div>))}
+            {fQuotes.length===0&&<div style={{textAlign:"center",padding:"36px 0",color:T.dim}}><div style={{fontSize:26,marginBottom:8}}>💬</div><div style={{fontSize:13}}>명언을 추가해보세요</div></div>}
+            {showQForm?(
+              <div style={{background:T.card2,borderRadius:14,padding:16,border:`1px solid ${T.goldBorder}`,marginTop:14}}>
+                <div style={{color:T.gold,fontSize:12,fontWeight:700,marginBottom:12}}>새 명언 추가</div>
+                <textarea value={newQ.text} onChange={e=>setNewQ(p=>({...p,text:e.target.value}))} placeholder="명언을 입력하세요..." autoFocus style={{...inp,minHeight:80,resize:"none"}}/>
+                <input value={newQ.author} onChange={e=>setNewQ(p=>({...p,author:e.target.value}))} placeholder="저자 (선택)" style={inp}/>
+                <input value={newQ.category} onChange={e=>setNewQ(p=>({...p,category:e.target.value}))} placeholder="카테고리" style={inp}/>
+                <div style={{background:T.card,borderRadius:10,padding:10,marginBottom:8}}>
+                  <div style={{color:T.dim,fontSize:11,fontWeight:700,marginBottom:7}}>태그</div>
+                  <TagInput tags={newQ.tags||[]} onChange={tags=>setNewQ(p=>({...p,tags}))} T={T}/>
+                </div>
+                <div style={{display:"flex",gap:8}}><button onClick={()=>setShowQForm(false)} style={cancelBtn}>취소</button><button onClick={addQuote} style={saveBtn}>추가</button></div>
+              </div>
+            ):(
+              <button onClick={()=>setShowQForm(true)} style={{width:"100%",marginTop:10,padding:"12px 0",background:"linear-gradient(135deg,#f0c060,#e07830)",border:"none",borderRadius:12,color:"#1a0a00",cursor:"pointer",fontSize:14,fontWeight:800,boxShadow:"0 4px 16px rgba(240,192,96,0.2)"}}>+ 명언 추가</button>
+            )}
+          </>}
+
+          {/* ── PRINCIPLES ── */}
+          {tab==="principles"&&<PrinciplesTab principles={principles} setPrinciples={setPrinciples} T={T}/>}
+
+          {/* ── REVIEW ── */}
+          {tab==="review"&&<ReviewTab marketData={marketData} T={T}/>}
+        </div>
+
+        {/* Footer */}
+        <div style={{background:T.card2,padding:"8px 16px",borderTop:`1px solid ${T.border}`,display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+          <div style={{display:"flex",alignItems:"center",gap:5}}>
+            <span style={{fontSize:10}}>💾</span>
+            <span style={{color:syncStatus==="syncing"?T.gold:syncStatus==="synced"?T.green:T.dim2,fontSize:11}}>{syncStatus==="syncing"?"☁ 동기화 중...":syncStatus==="synced"?"✓ Firebase 동기화됨":"☁ Firebase 연동"}</span>
+          </div>
+          {notifEnabled&&<span style={{color:T.green,fontSize:10}}>🔔 {notifTime} 알림 ON</span>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>
