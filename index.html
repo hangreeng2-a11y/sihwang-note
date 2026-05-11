@@ -1177,7 +1177,7 @@ function App() {
         <div style={{background:T.card2,padding:"8px 16px",borderTop:`1px solid ${T.border}`,display:"flex",alignItems:"center",justifyContent:"space-between"}}>
           <div style={{display:"flex",alignItems:"center",gap:5}}>
             <span style={{fontSize:10}}>💾</span>
-            <span style={{color:syncStatus==="syncing"?T.gold:syncStatus==="synced"?T.green:T.dim2,fontSize:11}}>{syncStatus==="syncing"?"☁ 동기화 중...":syncStatus==="synced"?"✓ Firebase 동기화됨":"☁ Firebase 연동"}</span>
+            <span style={{color:syncStatus==="syncing"?T.gold:syncStatus==="synced"?T.green:T.dim2,fontSize:11}}>{syncStatus==="syncing"?"☁ 동기화 중...":syncStatus==="synced"?"✓ Firebase 동기화됨":"☁ Firebase 연동  v10"}</span>
           </div>
           {notifEnabled&&<span style={{color:T.green,fontSize:10}}>🔔 {notifTime} 알림 ON</span>}
         </div>
