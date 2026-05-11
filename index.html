@@ -668,6 +668,165 @@ function ExportModal({ marketData, onClose, T }) {
 }
 
 // ── Main App ──────────────────────────────────────────────────────
+
+// ── Lock Screen ───────────────────────────────────────────────────
+function LockScreen({ onUnlock }) {
+  const [mode, setMode] = useState("check"); // check | setpin | enterpin
+  const [pin, setPin] = useState("");
+  const [newPin, setNewPin] = useState("");
+  const [confirmPin, setConfirmPin] = useState("");
+  const [step, setStep] = useState(1); // 1=입력, 2=확인
+  const [error, setError] = useState("");
+  const [biometricAvail, setBiometricAvail] = useState(false);
+  const savedPin = loadLocal("md-pin", "");
+
+  useEffect(() => {
+    // 지문인식 가능 여부 확인
+    if (window.PublicKeyCredential) {
+      PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()
+        .then(avail => setBiometricAvail(avail))
+        .catch(() => setBiometricAvail(false));
+    }
+    // PIN 없으면 설정 모드
+    if (!savedPin) setMode("setpin");
+    else setMode("enterpin");
+  }, []);
+
+  // 지문 인증
+  async function tryBiometric() {
+    setError("");
+    try {
+      const challenge = new Uint8Array(32);
+      crypto.getRandomValues(challenge);
+      const cred = await navigator.credentials.get({
+        publicKey: {
+          challenge,
+          timeout: 60000,
+          userVerification: "required",
+          rpId: window.location.hostname || "localhost",
+        }
+      });
+      if (cred) { saveLocal("md-last-auth", Date.now()); onUnlock(); }
+    } catch(e) {
+      if (e.name !== "NotAllowedError") setError("지문 인식 실패. PIN을 입력하세요.");
+    }
+  }
+
+  // PIN 버튼 입력
+  function pressKey(key) {
+    setError("");
+    if (mode === "enterpin") {
+      const next = pin + key;
+      setPin(next);
+      if (next.length === 4) {
+        if (next === savedPin) { setTimeout(()=>{ saveLocal("md-last-auth", Date.now()); onUnlock(); }, 100); }
+        else { setTimeout(()=>{ setError("PIN이 틀렸어요"); setPin(""); }, 300); }
+      }
+    } else if (mode === "setpin") {
+      if (step === 1) {
+        const next = newPin + key;
+        setNewPin(next);
+        if (next.length === 4) setStep(2);
+      } else {
+        const next = confirmPin + key;
+        setConfirmPin(next);
+        if (next.length === 4) {
+          if (next === newPin) {
+            saveLocal("md-pin", newPin);
+            setTimeout(()=>{ saveLocal("md-last-auth", Date.now()); onUnlock(); }, 200);
+          } else {
+            setTimeout(()=>{ setError("PIN이 달라요. 다시 설정해주세요."); setNewPin(""); setConfirmPin(""); setStep(1); }, 300);
+          }
+        }
+      }
+    }
+  }
+  function pressDelete() {
+    setError("");
+    if (mode === "enterpin") setPin(p => p.slice(0,-1));
+    else if (step === 1) setNewPin(p => p.slice(0,-1));
+    else setConfirmPin(p => p.slice(0,-1));
+  }
+
+  const currentPin = mode === "enterpin" ? pin : step === 1 ? newPin : confirmPin;
+  const title = mode === "enterpin" ? "🔐 PIN 입력" : step === 1 ? "🔐 PIN 설정" : "🔐 PIN 확인";
+  const subtitle = mode === "enterpin" ? "4자리 PIN을 입력하세요" : step === 1 ? "사용할 4자리 PIN을 입력하세요" : "PIN을 한 번 더 입력하세요";
+
+  return (
+    <div style={{minHeight:"100vh",background:"#0a0e1a",display:"flex",alignItems:"center",justifyContent:"center",fontFamily:"'Noto Sans KR','Apple SD Gothic Neo',sans-serif"}}>
+      <div style={{width:"100%",maxWidth:360,padding:"0 24px"}}>
+        {/* Logo */}
+        <div style={{textAlign:"center",marginBottom:40}}>
+          <div style={{fontSize:48,marginBottom:12}}>📈</div>
+          <div style={{color:"#f0c060",fontSize:11,fontWeight:700,letterSpacing:3,marginBottom:4}}>MARKET DIARY</div>
+          <div style={{color:"#e8eaf0",fontSize:24,fontWeight:800}}>시황 노트</div>
+        </div>
+
+        {/* Title */}
+        <div style={{textAlign:"center",marginBottom:32}}>
+          <div style={{color:"#e8eaf0",fontSize:18,fontWeight:800,marginBottom:6}}>{title}</div>
+          <div style={{color:"#4b5563",fontSize:13}}>{subtitle}</div>
+        </div>
+
+        {/* PIN dots */}
+        <div style={{display:"flex",justifyContent:"center",gap:16,marginBottom:32}}>
+          {[0,1,2,3].map(i=>(
+            <div key={i} style={{width:16,height:16,borderRadius:"50%",
+              background:i < currentPin.length ? "#f0c060" : "rgba(255,255,255,0.1)",
+              border:"2px solid",borderColor:i < currentPin.length ? "#f0c060" : "rgba(255,255,255,0.15)",
+              transition:"all 0.15s",transform:i < currentPin.length ? "scale(1.1)" : "scale(1)"
+            }}/>
+          ))}
+        </div>
+
+        {/* Error */}
+        {error && <div style={{textAlign:"center",color:"#ef4444",fontSize:12,marginBottom:16,animation:"fadeIn 0.2s ease"}}>{error}</div>}
+
+        {/* Keypad */}
+        <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:12,marginBottom:16}}>
+          {[1,2,3,4,5,6,7,8,9].map(n=>(
+            <button key={n} onClick={()=>pressKey(String(n))} style={{
+              height:64,borderRadius:16,background:"rgba(255,255,255,0.06)",
+              border:"1px solid rgba(255,255,255,0.08)",color:"#e8eaf0",
+              fontSize:22,fontWeight:700,cursor:"pointer",
+              transition:"all 0.1s",fontFamily:"inherit",
+            }}
+            onMouseDown={e=>e.currentTarget.style.background="rgba(240,192,96,0.15)"}
+            onMouseUp={e=>e.currentTarget.style.background="rgba(255,255,255,0.06)"}
+            >{n}</button>
+          ))}
+          {/* 지문 or 빈칸 */}
+          {biometricAvail && mode==="enterpin" ? (
+            <button onClick={tryBiometric} style={{height:64,borderRadius:16,background:"rgba(240,192,96,0.08)",border:"1px solid rgba(240,192,96,0.2)",color:"#f0c060",fontSize:26,cursor:"pointer"}}>
+              👆
+            </button>
+          ) : <div/>}
+          <button onClick={()=>pressKey("0")} style={{height:64,borderRadius:16,background:"rgba(255,255,255,0.06)",border:"1px solid rgba(255,255,255,0.08)",color:"#e8eaf0",fontSize:22,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}
+            onMouseDown={e=>e.currentTarget.style.background="rgba(240,192,96,0.15)"}
+            onMouseUp={e=>e.currentTarget.style.background="rgba(255,255,255,0.06)"}
+          >0</button>
+          <button onClick={pressDelete} style={{height:64,borderRadius:16,background:"rgba(255,255,255,0.04)",border:"1px solid rgba(255,255,255,0.06)",color:"#9ca3af",fontSize:20,cursor:"pointer"}}>⌫</button>
+        </div>
+
+        {/* 지문 안내 */}
+        {biometricAvail && mode==="enterpin" && (
+          <div style={{textAlign:"center",color:"#374151",fontSize:11,marginTop:8}}>
+            👆 지문 버튼을 눌러 지문 인식
+          </div>
+        )}
+
+        {/* PIN 변경 */}
+        {mode==="enterpin" && (
+          <button onClick={()=>{setMode("setpin");setPin("");setNewPin("");setConfirmPin("");setStep(1);setError("");}}
+            style={{width:"100%",marginTop:20,padding:"10px 0",background:"transparent",border:"none",color:"#374151",cursor:"pointer",fontSize:12}}>
+            PIN 변경
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function App() {
   const today=new Date();
   const [isDark,setIsDark]=useState(()=>load("md-theme",true));
@@ -1027,7 +1186,20 @@ function App() {
   );
 }
 
-ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+function Root() {
+  const [unlocked, setUnlocked] = useState(false);
+
+  // 마지막 인증 후 30분 이내면 자동 해제
+  useEffect(() => {
+    const last = loadLocal("md-last-auth", 0);
+    if (Date.now() - last < 30 * 60 * 1000) setUnlocked(true);
+  }, []);
+
+  if (!unlocked) return <LockScreen onUnlock={() => setUnlocked(true)} />;
+  return <App />;
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<Root/>);
 </script>
 </body>
 </html>
